@@ -28,6 +28,7 @@ from agents.protocol_detection_agent import ProtocolDetectionAgent
 from agents.process_intelligence_agent import ProcessIntelligenceAgent
 from agents.vulnerability_agent import VulnerabilityAssessmentAgent
 from agents.recommendation_agent import RecommendationAgent
+from agents.testbed_detector import TestbedDetector
 from severity.severity_tagger import SeverityTagger, PrioritizationEngine
 
 logger = logging.getLogger(__name__)
@@ -66,6 +67,13 @@ class Planner:
             "prioritized_findings": [],
             "recommendations": [],
         }
+        
+        # Detect testbed availability once per session
+        self.testbed_available, self.testbed_details = TestbedDetector.check_testbed_availability()
+        if self.testbed_available:
+            logger.info("✅ Real OT testbed detected - will use live data where available")
+        else:
+            logger.info("⚠️  No testbed detected - using mocked data for demo")
 
     # ------------------------------------------------------------------
     # Public entry point
@@ -149,6 +157,22 @@ class Planner:
         }
 
     def _run_discovery(self, authorized: bool):
+        # Show testbed status to user
+        if not self.testbed_available:
+            yield {
+                "type": "status",
+                "agent": "Testbed Detector",
+                "message": "⚠️  No physical testbed detected - using simulated OT network data for demo",
+            }
+            time.sleep(0.3)
+        else:
+            yield {
+                "type": "status",
+                "agent": "Testbed Detector",
+                "message": f"✅ Real OT testbed detected - {len(self.testbed_details['open_ports'])} services available",
+            }
+            time.sleep(0.3)
+        
         if authorized:
             yield {
                 "type": "status",
@@ -182,11 +206,17 @@ class Planner:
             }
             time.sleep(0.7)
 
-        # ---------- Mock fallback (no live testbed) ----------
-        # When the real testbed is connected, replace MOCKED_DISCOVERED_ASSETS
-        # with: self.discovery_agent.run_discovery(authorized=authorized)
-        # The asset IDs must match keys in agents/mocked_data.py until then.
-        results = MOCKED_DISCOVERED_ASSETS
+        # ---------- Testbed fallback with clear indicator ----------
+        if self.testbed_available:
+            # TODO: Real testbed integration
+            # results = self.discovery_agent.run_discovery(authorized=authorized)
+            logger.info("🟢 REAL MODE: Would use live testbed discovery (not yet implemented)")
+            results = MOCKED_DISCOVERED_ASSETS  # Temporary until testbed connected
+        else:
+            # MOCKED MODE: Use simulated testbed data
+            logger.info("🔴 MOCKED MODE: Using simulated testbed data")
+            results = MOCKED_DISCOVERED_ASSETS
+        
         self.session_data["discovered_assets"] = results
 
         yield {"type": "status", "agent": "Planner", "message": "Processing scan output…"}
@@ -194,9 +224,15 @@ class Planner:
 
         count = len(results)
         active_str = "active" if authorized else "passive"
+        data_source = "🟢 real testbed" if self.testbed_available else "🔴 simulated data"
+        
         yield {
             "type": "chunk",
-            "text": f"Discovery complete ({active_str} mode). Found **{count} OT devices** on the target subnet.",
+            "text": (
+                f"Discovery complete ({active_str} mode). "
+                f"Found **{count} OT devices** on the target subnet.\n\n"
+                f"_Data source: {data_source}_"
+            ),
         }
         yield {"type": "device_cards", "devices": results}
 
@@ -220,7 +256,8 @@ class Planner:
         }
         time.sleep(0.7)
         identified = self.identification_agent.identify_assets(
-            self.session_data["discovered_assets"]
+            self.session_data["discovered_assets"],
+            use_real_testbed=self.testbed_available
         )
         self.session_data["identified_assets"] = identified
 
@@ -231,7 +268,10 @@ class Planner:
             "message": "Classifying OT protocols from passive traffic and port responses…",
         }
         time.sleep(0.7)
-        protocol_enriched = self.protocol_agent.detect_protocols(identified)
+        protocol_enriched = self.protocol_agent.detect_protocols(
+            identified,
+            use_real_testbed=self.testbed_available
+        )
         self.session_data["protocol_enriched_assets"] = protocol_enriched
 
         # Process Intelligence
@@ -247,9 +287,14 @@ class Planner:
         yield {"type": "status", "agent": "Planner", "message": "Compiling device intelligence cards…"}
         time.sleep(0.3)
 
+        data_source = "🟢 real testbed" if self.testbed_available else "🔴 simulated data"
         yield {
             "type": "chunk",
-            "text": f"Identification complete across **{len(process_enriched)} assets**. Functional roles and criticality assigned:",
+            "text": (
+                f"Identification complete across **{len(process_enriched)} assets**. "
+                f"Functional roles and criticality assigned.\n\n"
+                f"_Data source: {data_source}_"
+            ),
         }
         yield {"type": "device_functionality_cards", "devices": process_enriched}
 

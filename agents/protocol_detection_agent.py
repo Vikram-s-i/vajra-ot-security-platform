@@ -37,45 +37,62 @@ class ProtocolDetectionAgent:
         self.name = "Protocol Detection Agent"
         logger.info(f"{self.name} initialized")
     
-    def detect_protocols(self, identified_assets: List[Dict]) -> List[Dict]:
+    def detect_protocols(self, identified_assets: List[Dict], use_real_testbed: bool = False) -> List[Dict]:
         """
         Detect OT protocols in use by each asset.
         
         Args:
             identified_assets: List of assets from Asset Identification Agent
+            use_real_testbed: If True, analyze real pcap traffic; if False, use mocked data
         
         Returns:
             List of assets enriched with protocol information
         """
         from agents.mocked_data import MOCKED_PROTOCOL_TRAFFIC
+        from agents.testbed_detector import TestbedDetector
+        
+        # Auto-detect testbed if not explicitly specified
+        if not use_real_testbed:
+            testbed_available, details = TestbedDetector.check_testbed_availability()
+            if not testbed_available:
+                logger.warning(
+                    "⚠️  Protocol Detection: No real testbed detected - using MOCKED protocol data"
+                )
         
         enriched_assets = []
         
         for asset in identified_assets:
             asset_id = asset.get("id")
             
-            # In demo, pull from mocked protocol traffic
-            # In full platform, this would:
-            # 1. Analyze pcap traffic from passive monitoring
-            # 2. Use Suricata protocol detection rules
-            # 3. Parse protocol-specific fields
-            # 4. Identify non-standard protocol usage
-            
-            protocol_data = MOCKED_PROTOCOL_TRAFFIC.get(asset_id, {})
+            if use_real_testbed:
+                # TODO: Real implementation for full platform
+                # 1. Analyze pcap traffic from passive monitoring
+                # 2. Use Suricata protocol detection rules
+                # 3. Parse protocol-specific fields
+                # 4. Identify non-standard protocol usage
+                logger.info(f"[REAL MODE] Detecting protocols for {asset_id} via pcap analysis...")
+                protocol_data = {}  # Would be populated from real traffic analysis
+            else:
+                # MOCKED MODE: Pull from simulated protocol traffic
+                protocol_data = MOCKED_PROTOCOL_TRAFFIC.get(asset_id, {})
             
             enriched_asset = {
                 **asset,
                 "protocols": self._extract_protocols(protocol_data),
-                "protocol_details": protocol_data
+                "protocol_details": protocol_data,
+                "_data_source": "real_testbed" if use_real_testbed else "mocked"
             }
             
             enriched_assets.append(enriched_asset)
+            
+            source_indicator = "🔴 MOCKED" if not use_real_testbed else "🟢 REAL"
             logger.info(
-                f"Detected protocols for {asset_id}: "
+                f"{source_indicator} | Detected protocols for {asset_id}: "
                 f"{', '.join(enriched_asset['protocols'])}"
             )
         
-        logger.info(f"Successfully detected protocols for {len(enriched_assets)} assets")
+        data_source = "real pcap traffic" if use_real_testbed else "mocked data"
+        logger.info(f"Successfully detected protocols for {len(enriched_assets)} assets (source: {data_source})")
         return enriched_assets
     
     def _extract_protocols(self, protocol_data: Dict) -> List[str]:

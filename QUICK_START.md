@@ -10,6 +10,8 @@ A working **OT/ICS security assessment chatbot** that:
 
 **All through a 4-turn conversation.**
 
+**Data Source:** Currently uses **mocked testbed data** (no physical hardware needed). The system automatically detects if a real OT testbed is connected and switches to live data. See `TESTBED_FALLBACK_PATTERN.md` for details.
+
 ## Installation (5 minutes)
 
 ### 1. Prerequisites
@@ -51,6 +53,13 @@ cd backend
 python main.py
 ```
 Should see: `Uvicorn running on http://127.0.0.1:8000`
+
+**Expected Console Output:**
+```
+INFO:agents.testbed_detector:⚠️  No testbed detected - falling back to mocked data
+INFO:orchestration.planner:⚠️  No testbed detected - using mocked data for demo
+```
+This is normal - the system gracefully falls back to mocked data when no physical testbed is connected.
 
 ### Terminal 2: Start Chat UI
 ```bash

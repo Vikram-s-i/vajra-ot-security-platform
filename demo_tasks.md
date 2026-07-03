@@ -72,12 +72,12 @@ this remains in `tasks.md` for the full build.
 
 ## Phase 1 — Foundation & Discovery (Week 1)
 
-- [ ] 1. Bootstrap chat backend skeleton
+- [x] 1. Bootstrap chat backend skeleton
   - `backend/main.py` — FastAPI app + WebSocket channel dedicated to chat
   - `/health` endpoint
   - _Person A_
 
-- [ ] 2. Build Planner stub (single hardcoded tool call)
+- [x] 2. Build Planner stub (single hardcoded tool call)
   - `orchestration/planner_stub.py` — user says "scan" → calls Discovery Agent → returns raw
     result directly into the chat stream
   - _Person A_
@@ -92,33 +92,33 @@ this remains in `tasks.md` for the full build.
   - _Note: testbed must exist before the Discovery Agent can be tested — serial within Person
     B's own track only; does not block A/C/D._
 
-- [ ] 4. Implement Discovery Agent (demo scope)
+- [x] 4. Implement Discovery Agent (demo scope)
   - `agents/discovery_agent.py` — passive SPAN/mirror-port traffic listening + ARP observation,
     plus a rate-limited active probe (Nmap/Modbus/OPC UA) that only fires after a chat
     confirmation (see Task 10)
   - _Person B_
 
-- [ ]* 5. Write smoke test for Discovery Agent
+- [x]* 5. Write smoke test for Discovery Agent
   - Verify a scan against the testbed returns exactly the planted device count, with zero active
     packets sent unless the confirmation gate was explicitly passed
   - _Person B_
 
-- [ ] 6. Draft findings data model
+- [x] 6. Draft findings data model
   - `data/findings_schema.json` — device, finding type, evidence, severity, recommendation
     fields
   - _Person C_
 
-- [ ] 7. Draft severity-tagging rules
+- [x] 7. Draft severity-tagging rules
   - `severity/tagging_rules_draft.md` — draft Critical/High/Medium/Low rules by finding type
     (default creds → Critical, missing auth on write functions → High, outdated client → Medium)
   - _Person C_
 
-- [ ] 8. Build minimal chat UI shell
+- [x] 8. Build minimal chat UI shell
   - `chat-ui/` — single text input/output pane, no auth, no dashboard
   - Wire to Person A's WebSocket backend skeleton
   - _Person D_
 
-- [ ] 9. **SYNC POINT — End of Week 1**
+- [x] 9. **SYNC POINT — End of Week 1**
   - "Scan my network" returns a real device list in chat, sourced from B's Discovery Agent via
     A's Planner stub
   - Phase 1 Checkpoint — ask the user if questions arise.

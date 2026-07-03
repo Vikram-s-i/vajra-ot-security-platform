@@ -1,0 +1,65 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "VajraOTFinding",
+  "description": "Schema representing a detected OT network vulnerability or misconfiguration in Vajra-OT.",
+  "type": "object",
+  "properties": {
+    "finding_id": {
+      "type": "string",
+      "description": "Unique UUID for the security finding."
+    },
+    "device_id": {
+      "type": "string",
+      "description": "Identifier of the target device."
+    },
+    "ip_address": {
+      "type": "string",
+      "format": "ipv4",
+      "description": "IP address of the vulnerable asset."
+    },
+    "device_role": {
+      "type": "string",
+      "description": "Functional role inferred by Process Intelligence (e.g. Conveyor PLC)."
+    },
+    "finding_type": {
+      "type": "string",
+      "enum": ["default_credentials", "insecure_protocol", "cleartext_communication", "outdated_firmware", "missing_authentication"],
+      "description": "Categorized type of vulnerability."
+    },
+    "title": {
+      "type": "string",
+      "description": "Short summary title of the finding."
+    },
+    "description": {
+      "type": "string",
+      "description": "Detailed explanation of the vulnerability."
+    },
+    "evidence": {
+      "type": "object",
+      "properties": {
+        "port": { "type": "integer" },
+        "protocol": { "type": "string" },
+        "matched_criteria": { "type": "string" },
+        "payload_dump": { "type": "string" }
+      },
+      "required": ["port", "protocol"],
+      "description": "Evidence gathered during passive/active scans."
+    },
+    "severity": {
+      "type": "string",
+      "enum": ["Critical", "High", "Medium", "Low"],
+      "description": "Calculated risk severity score."
+    },
+    "remediation": {
+      "type": "object",
+      "properties": {
+        "action": { "type": "string", "description": "Step-by-step resolution advice." },
+        "estimated_effort": { "type": "string", "description": "Fix complexity (e.g. 5 mins, 2 hours)." },
+        "risk_reduction_impact": { "type": "string", "description": "How much risk this fix retires." }
+      },
+      "required": ["action", "estimated_effort"],
+      "description": "Actionable instructions to mitigate the risk."
+    }
+  },
+  "required": ["finding_id", "device_id", "ip_address", "finding_type", "title", "severity", "remediation"]
+}

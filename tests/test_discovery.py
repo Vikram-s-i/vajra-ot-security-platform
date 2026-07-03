@@ -9,26 +9,6 @@ import time
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from agents.discovery_agent import DiscoveryAgent
-from testbed.simulator import run_modbus_server, run_s7comm_server
-
-@pytest.fixture(scope="module", autouse=True)
-def run_testbed_simulators():
-    """
-    Spins up mock servers in the background for testing socket sweeps.
-    """
-    # Start simulators in background threads
-    t_modbus = threading.Thread(target=run_modbus_server, args=(5020,))
-    t_s7 = threading.Thread(target=run_s7comm_server, args=(1020,))
-    
-    t_modbus.daemon = True
-    t_s7.daemon = True
-    
-    t_modbus.start()
-    t_s7.start()
-    
-    # Wait for servers to bind
-    time.sleep(1.0)
-    yield
 
 def test_passive_discovery_no_active_packets():
     """
@@ -42,6 +22,7 @@ def test_passive_discovery_no_active_packets():
     # Check that loopback is in the passive discoveries
     ips = [h["ip"] for h in hosts]
     assert "127.0.0.1" in ips
+
     
     # Verify active fields are false
     for host in hosts:

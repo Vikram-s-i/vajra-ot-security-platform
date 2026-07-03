@@ -257,11 +257,11 @@ Expected: Tests pass with `✅ Real testbed detected` messages
    - Agents still use mocked data (real implementation TODO)
    - UI shows "real testbed detected" but notes "not yet implemented"
 
-3. **Real Implementation (Phase 2+)**
-   - Implement real logic in each agent's `if use_real_testbed:` block
-   - Remove `TODO` comments
-   - Agents automatically use real data when available
-   - Mocked data becomes fallback/demo mode
+3. **Real Implementation (Phase 2+)** [COMPLETED]
+   - Implemented real socket-level queries in `AssetIdentificationAgent` (Modbus FC43, HTTP HMI).
+   - Implemented real protocol parsing and port scanning in `ProtocolDetectionAgent`.
+   - Implemented active credential probes in `VulnerabilityAssessmentAgent`.
+   - Agents automatically use real data when available, falling back to mocked data otherwise.
 
 ## Troubleshooting
 
@@ -298,4 +298,4 @@ python backend/main.py
 ✅ **Same codebase for both modes**
 ✅ **Production-ready architecture**
 
-**Current Status:** Fully implemented and tested with mocked data. Ready for real testbed integration when hardware is available.
+**Current Status:** Fully implemented. Real testbed integration (active socket probes and HTTP scraping) is complete and integrated into the planner. Mocked mode remains as a graceful fallback when the testbed is disconnected.

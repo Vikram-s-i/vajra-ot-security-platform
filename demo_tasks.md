@@ -105,6 +105,7 @@ this remains in `tasks.md` for the full build.
   - ⚠️ **Needs real testbed:** Currently verified only against loopback (127.0.0.1). Full pass
     requires OpenPLC/Conpot instances to be running so the active scan returns the exact
     planted device count (Task 3 must be complete first).
+    - [ ] Pending Live Testbed Validation (Currently Mocked in Tests)
 
 - [x] 6. Draft findings data model
   - `data/findings_schema.json` — device, finding type, evidence, severity, recommendation
@@ -212,6 +213,7 @@ this remains in `tasks.md` for the full build.
   - ⚠️ **Needs real testbed:** `test_demo_agents.py` currently verifies against
     `PLANTED_VULNERABILITIES` (mocked data). A genuine pass requires running the agent
     against live Conpot/OpenPLC targets and asserting zero false negatives from real traffic.
+    - [ ] Pending Live Testbed Validation (Currently Mocked in Tests)
 
 - [x] 23. Implement severity tagger
   - `severity/severity_tagger.py` — apply Critical/High/Medium/Low to B's real findings,
@@ -262,6 +264,7 @@ this remains in `tasks.md` for the full build.
     isolation with mocked data. A genuine integration test must drive the full
     WebSocket chat protocol (connect → send "scan" → send "y" → assert device_cards → …)
     against a running backend, ideally with a live testbed behind it.
+    - [ ] Pending Live Testbed Validation (Currently Mocked in Tests)
 
 - [x] 29. Build risk-reduction-per-effort prioritisation logic
   - `severity/prioritisation.py` — rank findings by risk-reduction ÷ estimated fix effort,

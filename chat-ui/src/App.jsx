@@ -210,28 +210,29 @@ function App() {
         
         <div className="sidebar-content">
           <div className="sidebar-section">
-            <h3>Assessment Suite</h3>
+            <h3>OT Assessment Suite</h3>
             <a href="#" className="sidebar-nav-item active">
               <Terminal size={18} />
-              <span>Security Chat Console</span>
+              <span>Threat Assessment Chat</span>
             </a>
             <a href="#" className="sidebar-nav-item">
               <Network size={18} />
-              <span>Asset Mapping</span>
+              <span>Asset Topology</span>
             </a>
             <a href="#" className="sidebar-nav-item">
               <Database size={18} />
-              <span>Vulnerabilities</span>
+              <span>Vulnerability Database</span>
             </a>
           </div>
 
           <div className="sidebar-section">
-            <h3>Demonstration Targets</h3>
-            <div style={{ padding: '0 12px', fontSize: '0.8rem', color: '#64748b', lineHeight: '1.4' }}>
-              <p style={{ marginBottom: '6px' }}><strong>IP Scope:</strong> 127.0.0.1</p>
-              <p style={{ marginBottom: '6px' }}><strong>Modbus TCP:</strong> Port 5020</p>
-              <p style={{ marginBottom: '6px' }}><strong>Siemens S7:</strong> Port 1020</p>
-              <p><strong>HTTP HMI:</strong> Port 8080</p>
+            <h3>Target Environment</h3>
+            <div style={{ padding: '0 12px', fontSize: '0.8rem', color: '#64748b', lineHeight: '1.5' }}>
+              <p style={{ marginBottom: '8px', color: '#94a3b8', fontWeight: 500 }}>ICS Test Environment</p>
+              <p style={{ marginBottom: '6px' }}><strong>Scope:</strong> 127.0.0.1</p>
+              <p style={{ marginBottom: '6px' }}><strong>Modbus TCP:</strong> 5020</p>
+              <p style={{ marginBottom: '6px' }}><strong>S7Comm:</strong> 1020</p>
+              <p><strong>HMI HTTP:</strong> 8080</p>
             </div>
           </div>
         </div>
@@ -243,7 +244,7 @@ function App() {
         <header className="topbar">
           <div className="topbar-title">
             <Layers size={18} style={{ color: '#3b82f6' }} />
-            <h1>Phase 1: Network & Protocol Discovery</h1>
+            <h1>OT Security Assessment Console</h1>
           </div>
 
           <div className="flex items-center gap-4" style={{ display: 'flex', gap: '16px', alignItems: 'center' }}>
@@ -269,12 +270,26 @@ function App() {
         {/* Conversation Thread */}
         <div className="chat-feed-container" ref={chatFeedRef}>
           {messages.length === 0 && (
-            <div style={{ margin: 'auto', maxWidth: '500px', textAlign: 'center', color: '#94a3b8' }}>
-              <Shield size={48} style={{ color: '#3b82f6', margin: '0 auto 16px auto', opacity: 0.8 }} />
-              <h2 style={{ fontFamily: 'Outfit', fontWeight: 600, color: '#f8fafc', marginBottom: '8px' }}>Vajra-OT Assistant Initialized</h2>
-              <p style={{ fontSize: '0.9rem', color: '#64748b' }}>
-                Passive listeners are active. Ready to perform safe active scans or compile asset diagnostics for the industrial zone.
+            <div style={{ margin: 'auto', maxWidth: '600px', textAlign: 'center', color: '#94a3b8', padding: '40px 20px' }}>
+              <Shield size={56} style={{ color: '#3b82f6', margin: '0 auto 20px auto', opacity: 0.9 }} />
+              <h2 style={{ fontFamily: 'Outfit', fontWeight: 600, color: '#f8fafc', marginBottom: '12px', fontSize: '1.5rem' }}>
+                Vajra-OT Security Analyst
+              </h2>
+              <p style={{ fontSize: '0.95rem', color: '#64748b', lineHeight: '1.7', marginBottom: '16px' }}>
+                Industrial Control Systems (ICS/SCADA) threat assessment and vulnerability analysis platform.
               </p>
+              <p style={{ fontSize: '0.85rem', color: '#475569', lineHeight: '1.6' }}>
+                Specialized in OT protocol reconnaissance, asset profiling, risk prioritization, and operational-safety-aware remediation planning.
+              </p>
+              <div style={{ marginTop: '24px', padding: '16px', background: 'rgba(59, 130, 246, 0.05)', border: '1px solid rgba(59, 130, 246, 0.15)', borderRadius: '8px' }}>
+                <p style={{ fontSize: '0.8rem', color: '#94a3b8', margin: 0 }}>
+                  <span style={{ color: '#3b82f6', fontWeight: 600 }}>✓</span> Passive & authorized active reconnaissance
+                  <span style={{ margin: '0 8px', color: '#334155' }}>•</span>
+                  <span style={{ color: '#3b82f6', fontWeight: 600 }}>✓</span> Zero-impact protocol analysis
+                  <span style={{ margin: '0 8px', color: '#334155' }}>•</span>
+                  <span style={{ color: '#3b82f6', fontWeight: 600 }}>✓</span> Risk-ranked remediation
+                </p>
+              </div>
             </div>
           )}
 
@@ -297,7 +312,7 @@ function App() {
 
                 <div className="bubble-content">
                   <div className="bubble-sender">
-                    <span>{isUser ? 'Operator Console' : 'Vajra AI Analyst'}</span>
+                    <span>{isUser ? 'Security Operator' : 'Vajra OT Analyst'}</span>
                     <span style={{ fontSize: '0.7rem', color: '#64748b', display: 'flex', alignItems: 'center', gap: '4px' }}>
                       <Clock size={10} />
                       {new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
@@ -316,17 +331,17 @@ function App() {
                     <div className="auth-checkpoint-card">
                       <div className="auth-checkpoint-header">
                         <AlertTriangle size={20} />
-                        <h4>Active Probe Authorization Gating</h4>
+                        <h4>Active Scan Authorization Required</h4>
                       </div>
                       <p className="auth-checkpoint-desc">{msg.text}</p>
                       <div className="auth-actions">
                         <button onClick={() => handleAuthAction(true)} className="btn btn-approve">
                           <CheckCircle size={14} />
-                          Approve Active Scan
+                          Authorize Active Probes
                         </button>
                         <button onClick={() => handleAuthAction(false)} className="btn btn-deny">
                           <XCircle size={14} />
-                          Restrict (Passive Only)
+                          Passive Mode Only
                         </button>
                       </div>
                     </div>
@@ -526,7 +541,7 @@ function App() {
                 return (
                   <div className="suggestions-row">
                     <button className="suggestion-chip" onClick={() => sendMessage("Scan my OT network")}>
-                      ⚡ Scan my OT network
+                      🔍 Discover ICS/SCADA assets
                     </button>
                   </div>
                 );
@@ -535,7 +550,7 @@ function App() {
                 return (
                   <div className="suggestions-row">
                     <button className="suggestion-chip" onClick={() => sendMessage("What do these devices do?")}>
-                      🔍 What do these devices do?
+                      📊 Profile asset functions
                     </button>
                   </div>
                 );
@@ -544,7 +559,7 @@ function App() {
                 return (
                   <div className="suggestions-row">
                     <button className="suggestion-chip" onClick={() => sendMessage("Any vulnerabilities?")}>
-                      🛡️ Any vulnerabilities?
+                      🛡️ Run vulnerability assessment
                     </button>
                   </div>
                 );
@@ -553,7 +568,7 @@ function App() {
                 return (
                   <div className="suggestions-row">
                     <button className="suggestion-chip" onClick={() => sendMessage("How do I fix these?")}>
-                      🔧 How do I fix these?
+                      🔧 Generate remediation plan
                     </button>
                   </div>
                 );
@@ -566,7 +581,7 @@ function App() {
               <textarea
                 ref={textareaRef}
                 rows={1}
-                placeholder="Ask Vajra-OT to scan, assess, or audit..."
+                placeholder="Describe assessment objective (e.g., 'scan OT network', 'assess vulnerabilities')..."
                 value={inputText}
                 onChange={(e) => setInputText(e.target.value)}
                 onKeyDown={handleKeyDown}

@@ -95,13 +95,15 @@ async def chat(websocket: WebSocket):
         await websocket.send_json({
             "type": "chunk",
             "text": (
-                "**Vajra-OT Security Analyst** — ready.\n\n"
-                "I can guide you through a 4-step OT security assessment:\n"
-                "1. Scan my OT network\n"
-                "2. What do these devices do?\n"
-                "3. Any vulnerabilities?\n"
-                "4. How do I fix these?\n\n"
-                "Start by asking me to **scan your network**."
+                "**Vajra-OT Security Analyst** — ICS/SCADA Threat Assessment Platform\n\n"
+                "**Capabilities:** Industrial control systems vulnerability assessment, "
+                "protocol-aware reconnaissance, operational impact analysis, risk-prioritized remediation planning.\n\n"
+                "**Workflow phases:**\n"
+                "1. **Network Discovery** — Enumerate OT assets (passive + authorized active)\n"
+                "2. **Asset Intelligence** — Profile devices, protocols, functional roles\n"
+                "3. **Vulnerability Assessment** — Identify exploitable weaknesses\n"
+                "4. **Remediation Planning** — Risk-ranked fixes with safety considerations\n\n"
+                "**Ready to begin?** Ask me to **scan your OT network** for comprehensive asset discovery."
             ),
         })
 

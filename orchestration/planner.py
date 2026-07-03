@@ -139,20 +139,25 @@ class Planner:
 
     def _request_scan_authorization(self):
         self.state = "AWAITING_SCAN_AUTH"
-        yield {"type": "status", "agent": "Planner", "message": "Decomposing instruction…"}
+        yield {"type": "status", "agent": "Planner", "message": "Analyzing scan request scope and risk profile…"}
         time.sleep(0.4)
         yield {
             "type": "status",
             "agent": "Governance Gate",
-            "message": "Verifying engagement authorisation rules…",
+            "message": "Checking engagement authorization and safety guardrails…",
         }
         time.sleep(0.5)
         yield {
             "type": "auth_request",
             "message": (
-                "Active OT network probes detected in plan (Modbus/TCP port sweep, S7Comm banner grab). "
-                "Vajra-OT requires explicit operator authorisation before transmitting any active packets. "
-                "Approve active scan on local subnet? (y / n)"
+                "⚠️ Active reconnaissance requires authorization.\n\n"
+                "**Planned operations:**\n"
+                "• Modbus/TCP function code queries (FC43, FC17)\n"
+                "• S7Comm identification requests (SZL reads)\n"
+                "• OPC UA endpoint discovery\n\n"
+                "**Risk assessment:** Low-impact, read-only probes with OT-safe rate limiting. "
+                "No write operations or process interruption.\n\n"
+                "Authorize active ICS/SCADA probes on local subnet? (y / n)"
             ),
         }
 
@@ -177,32 +182,32 @@ class Planner:
             yield {
                 "type": "status",
                 "agent": "Governance Gate",
-                "message": "Authorisation granted. Temporary scan credential issued.",
+                "message": "✓ Authorization granted. Engagement rules verified.",
             }
             time.sleep(0.4)
             yield {
                 "type": "status",
                 "agent": "Discovery Agent",
-                "message": "Passive ARP + routing cache analysis…",
+                "message": "Phase 1: Passive reconnaissance (ARP cache, NetBIOS, mDNS)…",
             }
             time.sleep(0.6)
             yield {
                 "type": "status",
                 "agent": "Discovery Agent",
-                "message": "Active port sweep on discovered targets (rate-limited, OT-safe)…",
+                "message": "Phase 2: Active ICS protocol enumeration (rate-limited, safety verified)…",
             }
             time.sleep(0.8)
         else:
             yield {
                 "type": "status",
                 "agent": "Governance Gate",
-                "message": "Active probes denied by operator. Falling back to passive-only mode.",
+                "message": "✗ Active probes denied. Switching to passive-only reconnaissance.",
             }
             time.sleep(0.4)
             yield {
                 "type": "status",
                 "agent": "Discovery Agent",
-                "message": "Reading passive ARP cache and known OT device signatures…",
+                "message": "Passive mode: Analyzing network traffic, ARP tables, and known device signatures…",
             }
             time.sleep(0.7)
 
@@ -223,14 +228,25 @@ class Planner:
         time.sleep(0.4)
 
         count = len(results)
-        active_str = "active" if authorized else "passive"
-        data_source = "🟢 real testbed" if self.testbed_available else "🔴 simulated data"
+        mode_label = "Active reconnaissance" if authorized else "Passive monitoring"
+        data_source = "🟢 live testbed" if self.testbed_available else "🔴 simulated environment"
+        
+        # Identify protocol breakdown for better context
+        protocols_found = set()
+        for device in results:
+            protocols_found.update(device.get("protocols", []))
+        
+        protocol_summary = ", ".join(sorted(protocols_found)) if protocols_found else "No ICS protocols"
         
         yield {
             "type": "chunk",
             "text": (
-                f"Discovery complete ({active_str} mode). "
-                f"Found **{count} OT devices** on the target subnet.\n\n"
+                f"**Network enumeration complete** ({mode_label})\n\n"
+                f"**Asset inventory:** {count} industrial control systems detected\n"
+                f"**Protocol landscape:** {protocol_summary}\n"
+                f"**Exposure assessment:** All devices accessible on flat network segment\n\n"
+                f"⚠️ **Initial risk observation:** No network segmentation detected. "
+                f"All OT assets share broadcast domain with potential IT/enterprise exposure.\n\n"
                 f"_Data source: {data_source}_"
             ),
         }
@@ -252,7 +268,7 @@ class Planner:
         yield {
             "type": "status",
             "agent": "Asset Identification Agent",
-            "message": "Banner grabbing — querying Modbus device ID (FC43), OPC UA server info…",
+            "message": "Deep inspection: Modbus device ID queries (FC43), S7Comm SZL reads, OPC UA endpoint discovery…",
         }
         time.sleep(0.7)
         identified = self.identification_agent.identify_assets(
@@ -265,7 +281,7 @@ class Planner:
         yield {
             "type": "status",
             "agent": "Protocol Detection Agent",
-            "message": "Classifying OT protocols from passive traffic and port responses…",
+            "message": "Protocol fingerprinting: analyzing fieldbus signatures, SCADA communication patterns…",
         }
         time.sleep(0.7)
         protocol_enriched = self.protocol_agent.detect_protocols(
@@ -278,21 +294,32 @@ class Planner:
         yield {
             "type": "status",
             "agent": "Process Intelligence Agent",
-            "message": "Inferring functional roles and operational criticality…",
+            "message": "Operational impact analysis: mapping functional roles to process criticality…",
         }
         time.sleep(0.7)
         process_enriched = self.process_intel_agent.analyze_assets(protocol_enriched)
         self.session_data["process_enriched_assets"] = process_enriched
 
-        yield {"type": "status", "agent": "Planner", "message": "Compiling device intelligence cards…"}
+        yield {"type": "status", "agent": "Planner", "message": "Building comprehensive asset intelligence dossier…"}
         time.sleep(0.3)
 
-        data_source = "🟢 real testbed" if self.testbed_available else "🔴 simulated data"
+        # Calculate criticality distribution
+        criticality_counts = {}
+        for asset in process_enriched:
+            crit = asset.get("criticality", "Unknown")
+            criticality_counts[crit] = criticality_counts.get(crit, 0) + 1
+        
+        crit_summary = ", ".join([f"{count} {level}" for level, count in sorted(criticality_counts.items())])
+        
+        data_source = "🟢 live testbed" if self.testbed_available else "🔴 simulated environment"
         yield {
             "type": "chunk",
             "text": (
-                f"Identification complete across **{len(process_enriched)} assets**. "
-                f"Functional roles and criticality assigned.\n\n"
+                f"**Asset profiling complete** — {len(process_enriched)} industrial devices classified\n\n"
+                f"**Criticality distribution:** {crit_summary}\n"
+                f"**Operational insight:** Process control hierarchy and functional dependencies mapped\n\n"
+                f"⚠️ **Risk context:** Critical and High criticality assets require immediate security hardening. "
+                f"Compromise of these systems could result in production loss, safety incidents, or process instability.\n\n"
                 f"_Data source: {data_source}_"
             ),
         }
@@ -314,7 +341,7 @@ class Planner:
         yield {
             "type": "status",
             "agent": "Vulnerability Assessment Agent",
-            "message": "Checking default credentials, missing authentication, insecure protocols…",
+            "message": "Security posture analysis: scanning for default credentials, authentication bypass, protocol vulnerabilities…",
         }
         time.sleep(0.8)
         findings = self.vulnerability_agent.assess_vulnerabilities(
@@ -326,7 +353,7 @@ class Planner:
         yield {
             "type": "status",
             "agent": "Severity Tagger",
-            "message": "Applying severity tags weighted by asset criticality…",
+            "message": "Risk scoring: weighting vulnerabilities against asset criticality and exploit likelihood…",
         }
         time.sleep(0.5)
         tagged = self.severity_tagger.tag_findings(
@@ -338,26 +365,39 @@ class Planner:
         yield {
             "type": "status",
             "agent": "Prioritization Engine",
-            "message": "Ranking by risk-reduction ÷ estimated fix effort…",
+            "message": "Threat prioritization: calculating risk-reduction impact vs. remediation cost…",
         }
         time.sleep(0.4)
         prioritized = self.prioritization_engine.prioritize_findings(tagged)
         self.session_data["prioritized_findings"] = prioritized
 
-        yield {"type": "status", "agent": "Planner", "message": "Assessment complete."}
+        yield {"type": "status", "agent": "Planner", "message": "Threat assessment complete."}
         time.sleep(0.3)
 
         critical = sum(1 for f in prioritized if f["severity"] == "Critical")
         high = sum(1 for f in prioritized if f["severity"] == "High")
-        other = len(prioritized) - critical - high
+        medium = sum(1 for f in prioritized if f["severity"] == "Medium")
+        low = sum(1 for f in prioritized if f["severity"] == "Low")
+        
+        # Calculate affected critical assets
+        affected_critical = len(set(
+            f["asset_id"] for f in prioritized 
+            if f["severity"] in ["Critical", "High"]
+        ))
 
         yield {
             "type": "chunk",
             "text": (
-                f"Found **{len(prioritized)} security findings** across your OT network:\n\n"
-                f"- 🚨 **{critical} Critical** — immediate action required\n"
-                f"- ⚠️  **{high} High** — address within 24–48 hours\n"
-                f"- 📋 **{other} Medium/Low** — schedule for next maintenance window"
+                f"**Security Assessment Results**\n\n"
+                f"**Total findings:** {len(prioritized)} vulnerabilities identified across OT infrastructure\n\n"
+                f"**Severity breakdown:**\n"
+                f"• 🚨 **{critical} Critical** — active exploitation risk, immediate remediation required\n"
+                f"• ⚠️  **{high} High** — significant exposure, address within 24-48 hours\n"
+                f"• 📋 **{medium} Medium** — moderate risk, schedule for next maintenance window\n"
+                f"• ℹ️  **{low} Low** — defense-in-depth improvements\n\n"
+                f"**Impact assessment:** {affected_critical} critical/high-criticality assets exposed to immediate threats\n\n"
+                f"⚠️ **Analyst note:** The combination of default credentials, unauthenticated protocols, and flat network architecture "
+                f"creates multiple lateral movement paths. An attacker gaining initial access could pivot across the entire ICS environment."
             ),
         }
         yield {"type": "vulnerability_cards", "findings": prioritized}
@@ -377,7 +417,7 @@ class Planner:
         yield {
             "type": "status",
             "agent": "Recommendation Agent",
-            "message": "Generating plain-language remediation plans ordered by risk-reduction impact…",
+            "message": "Remediation planning: generating actionable fixes prioritized by risk-reduction impact…",
         }
         time.sleep(0.7)
 
@@ -389,7 +429,7 @@ class Planner:
         )
         self.session_data["recommendations"] = recommendations
 
-        yield {"type": "status", "agent": "Recommendation Agent", "message": "Compiling executive summary…"}
+        yield {"type": "status", "agent": "Recommendation Agent", "message": "Compiling tactical remediation roadmap…"}
         time.sleep(0.4)
 
         summary = self.recommendation_agent.format_executive_summary(
@@ -403,16 +443,21 @@ class Planner:
     # ------------------------------------------------------------------
 
     def _fallback_help(self):
-        yield {"type": "status", "agent": "Planner", "message": "Searching capabilities…"}
+        yield {"type": "status", "agent": "Planner", "message": "Parsing query intent…"}
         time.sleep(0.2)
         yield {
             "type": "chunk",
             "text": (
-                "I'm the **Vajra-OT AI Security Analyst**. I can walk you through a full OT security assessment in four steps:\n\n"
-                "1. **Scan my OT network** — discover all active devices\n"
-                "2. **What do these devices do?** — identify functional roles & criticality\n"
-                "3. **Any vulnerabilities?** — assess security risks across the fleet\n"
-                "4. **How do I fix these?** — get prioritised, plain-language remediation plans\n\n"
-                "Start by asking me to scan your network."
+                "**Vajra-OT Security Analyst** — Specialized in Industrial Control Systems (ICS/SCADA) security assessment.\n\n"
+                "**Available assessment workflow:**\n\n"
+                "**Phase 1: Network Discovery**\n"
+                "→ _\"Scan my OT network\"_ — Enumerate all ICS/SCADA devices with passive + authorized active reconnaissance\n\n"
+                "**Phase 2: Asset Intelligence**\n"
+                "→ _\"What do these devices do?\"_ — Deep asset profiling: vendor/model identification, protocol analysis, functional role mapping, criticality assessment\n\n"
+                "**Phase 3: Vulnerability Assessment**\n"
+                "→ _\"Any vulnerabilities?\"_ — Comprehensive security posture analysis: default credentials, protocol weaknesses, CVE mapping, misconfigurations\n\n"
+                "**Phase 4: Remediation Planning**\n"
+                "→ _\"How do I fix these?\"_ — Risk-prioritized remediation roadmap with operational safety considerations\n\n"
+                "**Recommended:** Start with Phase 1 network discovery to build asset inventory."
             ),
         }

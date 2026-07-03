@@ -332,6 +332,7 @@ body {
   color: var(--text-secondary);
   margin-left: 52px;
   animation: fadeIn 0.3s ease-out;
+  font-family: var(--font-mono);
 }
 
 .agent-status-card .status-dot {
@@ -346,6 +347,9 @@ body {
 .agent-status-card .agent-name {
   font-weight: 600;
   color: var(--color-cyan);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  font-size: 0.75rem;
 }
 
 /* Auth Checkpoint approval UI */
@@ -444,7 +448,7 @@ body {
 .device-card:hover {
   border-color: var(--border-color-hover);
   transform: translateY(-2px);
-  box-shadow: var(--glow-blue);
+  box-shadow: 0 4px 20px rgba(59, 130, 246, 0.15);
 }
 
 .device-card-header {
@@ -527,24 +531,30 @@ body {
   display: flex;
   gap: 8px;
   flex-wrap: wrap;
+  animation: slideUp 0.3s ease-out;
 }
 
 .suggestion-chip {
-  background-color: var(--bg-secondary);
-  border: 1px solid var(--border-color);
+  background: linear-gradient(135deg, rgba(59, 130, 246, 0.1), rgba(6, 182, 212, 0.05));
+  border: 1px solid rgba(59, 130, 246, 0.3);
   color: var(--text-secondary);
-  padding: 6px 12px;
-  border-radius: 16px;
-  font-size: 0.8rem;
+  padding: 8px 16px;
+  border-radius: 20px;
+  font-size: 0.85rem;
   font-weight: 500;
   cursor: pointer;
   transition: var(--transition-smooth);
+  display: flex;
+  align-items: center;
+  gap: 6px;
 }
 
 .suggestion-chip:hover {
-  background-color: var(--bg-tertiary);
+  background: linear-gradient(135deg, rgba(59, 130, 246, 0.2), rgba(6, 182, 212, 0.1));
   border-color: var(--color-cyan);
   color: var(--text-primary);
+  transform: translateY(-1px);
+  box-shadow: 0 4px 12px rgba(6, 182, 212, 0.15);
 }
 
 /* Text area panel */

@@ -100,6 +100,36 @@ function App() {
           devices: data.devices
         }]);
       }
+      else if (data.type === 'device_functionality_cards') {
+        setIsTyping(false);
+        setCurrentStatus(null);
+        setMessages((prev) => [...prev, {
+          id: Date.now(),
+          sender: 'agent',
+          type: 'functionality',
+          devices: data.devices
+        }]);
+      }
+      else if (data.type === 'vulnerability_cards') {
+        setIsTyping(false);
+        setCurrentStatus(null);
+        setMessages((prev) => [...prev, {
+          id: Date.now(),
+          sender: 'agent',
+          type: 'vulnerabilities',
+          findings: data.findings
+        }]);
+      }
+      else if (data.type === 'recommendation_cards') {
+        setIsTyping(false);
+        setCurrentStatus(null);
+        setMessages((prev) => [...prev, {
+          id: Date.now(),
+          sender: 'agent',
+          type: 'recommendations',
+          recommendations: data.recommendations
+        }]);
+      }
     };
 
     socket.onclose = () => {
@@ -336,6 +366,128 @@ function App() {
                       </div>
                     </div>
                   )}
+
+                  {msg.type === 'functionality' && (
+                    <div style={{ width: '100%' }}>
+                      <div className="device-cards-grid">
+                        {msg.devices.map((device, idx) => (
+                          <div className="device-card functionality" key={idx}>
+                            <div className="device-card-header">
+                              <span className="device-title">{device.hostname || device.id}</span>
+                              <span className={`criticality-badge ${device.criticality.toLowerCase()}`}>
+                                {device.criticality}
+                              </span>
+                            </div>
+                            <div className="device-details">
+                              <div className="device-detail-row">
+                                <span className="device-detail-label">Functional Role:</span>
+                                <span className="device-detail-val" style={{ color: '#06b6d4', fontWeight: 500 }}>
+                                  {device.functional_role}
+                                </span>
+                              </div>
+                              <div className="device-detail-row">
+                                <span className="device-detail-label">Vendor/Model:</span>
+                                <span className="device-detail-val">{device.vendor} {device.model}</span>
+                              </div>
+                              <div className="device-detail-row">
+                                <span className="device-detail-label">Firmware:</span>
+                                <span className="device-detail-val">{device.firmware_version}</span>
+                              </div>
+                            </div>
+                            <div style={{ marginTop: '12px', fontSize: '0.85rem', color: '#cbd5e1', lineHeight: '1.5' }}>
+                              {device.process_description}
+                            </div>
+                            <div style={{ marginTop: '8px' }}>
+                              <span style={{ fontSize: '0.75rem', color: '#64748b', display: 'block', marginBottom: '4px' }}>Protocols:</span>
+                              <div className="protocol-badge-list">
+                                {device.protocols.map((proto, pidx) => (
+                                  <span className="protocol-badge" key={pidx}>{proto}</span>
+                                ))}
+                              </div>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {msg.type === 'vulnerabilities' && (
+                    <div style={{ width: '100%' }}>
+                      <div className="vulnerability-cards-grid">
+                        {msg.findings.map((finding, idx) => (
+                          <div className="vulnerability-card" key={idx}>
+                            <div className="vulnerability-card-header">
+                              <span className={`severity-badge ${finding.severity.toLowerCase()}`}>
+                                {finding.severity}
+                              </span>
+                              <span className="priority-rank">Priority #{finding.priority_rank}</span>
+                            </div>
+                            <h4 className="vulnerability-title">{finding.title}</h4>
+                            <div className="vulnerability-meta">
+                              <span>Asset: {finding.asset_id}</span>
+                              {finding.cve && <span className="cve-badge">{finding.cve}</span>}
+                              {finding.cvss_score && <span>CVSS: {finding.cvss_score}</span>}
+                            </div>
+                            <p className="vulnerability-desc">{finding.description}</p>
+                            <div className="vulnerability-evidence">
+                              <strong>Evidence:</strong> {finding.evidence}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {msg.type === 'recommendations' && (
+                    <div style={{ width: '100%' }}>
+                      <div className="recommendation-cards-grid">
+                        {msg.recommendations.map((rec, idx) => (
+                          <div className="recommendation-card" key={idx}>
+                            <div className="recommendation-header">
+                              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                                <span className="priority-badge">#{rec.priority_rank}</span>
+                                <span className={`severity-badge ${rec.severity.toLowerCase()}`}>
+                                  {rec.severity}
+                                </span>
+                              </div>
+                              <span className="fix-hours">~{rec.estimated_hours}h</span>
+                            </div>
+                            
+                            <h4 className="recommendation-title">{rec.action}</h4>
+                            
+                            <div className="recommendation-context">
+                              <strong>{rec.asset_name}</strong> ({rec.asset_role}) - {rec.asset_criticality} criticality
+                            </div>
+                            
+                            <div className="recommendation-urgency">
+                              {rec.urgency}
+                            </div>
+                            
+                            <div className="recommendation-steps">
+                              <strong>Action Steps:</strong>
+                              <ol>
+                                {rec.steps.map((step, sidx) => (
+                                  <li key={sidx}>{step}</li>
+                                ))}
+                              </ol>
+                            </div>
+                            
+                            <div className="recommendation-meta">
+                              <div className="meta-item">
+                                <strong>Tools Needed:</strong> {rec.tools_needed.join(', ')}
+                              </div>
+                              <div className="meta-item">
+                                <strong>Downtime:</strong> {rec.downtime_required ? 'Required' : 'Not Required'}
+                              </div>
+                              <div className="meta-item safety">
+                                <strong>Safety:</strong> {rec.safety_considerations}
+                              </div>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
                 </div>
               </div>
             );
@@ -367,16 +519,47 @@ function App() {
         <div className="chat-input-wrapper">
           <div className="chat-input-container">
             {/* suggestions */}
-            {messages.length === 0 && (
-              <div className="suggestions-row">
-                <button className="suggestion-chip" onClick={() => sendMessage("Scan my OT network")}>
-                  ⚡ Scan my OT network
-                </button>
-                <button className="suggestion-chip" onClick={() => sendMessage("Discover devices")}>
-                  🔍 Discover devices
-                </button>
-              </div>
-            )}
+            {(() => {
+              const lastMsg = messages.length > 0 ? messages[messages.length - 1] : null;
+              
+              if (!lastMsg) {
+                return (
+                  <div className="suggestions-row">
+                    <button className="suggestion-chip" onClick={() => sendMessage("Scan my OT network")}>
+                      ⚡ Scan my OT network
+                    </button>
+                  </div>
+                );
+              }
+              if (lastMsg.type === 'devices') {
+                return (
+                  <div className="suggestions-row">
+                    <button className="suggestion-chip" onClick={() => sendMessage("What do these devices do?")}>
+                      🔍 What do these devices do?
+                    </button>
+                  </div>
+                );
+              }
+              if (lastMsg.type === 'functionality') {
+                return (
+                  <div className="suggestions-row">
+                    <button className="suggestion-chip" onClick={() => sendMessage("Any vulnerabilities?")}>
+                      🛡️ Any vulnerabilities?
+                    </button>
+                  </div>
+                );
+              }
+              if (lastMsg.type === 'vulnerabilities') {
+                return (
+                  <div className="suggestions-row">
+                    <button className="suggestion-chip" onClick={() => sendMessage("How do I fix these?")}>
+                      🔧 How do I fix these?
+                    </button>
+                  </div>
+                );
+              }
+              return null;
+            })()}
 
             {/* Input Box Panel */}
             <div className="input-panel">

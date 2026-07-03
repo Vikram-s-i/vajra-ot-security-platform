@@ -302,7 +302,7 @@ this remains in `tasks.md` for the full build.
     4. "How do I fix these?" → priority-ranked recommendations
   - _All 4 (collaborative)_
 
-- [ ] 34. Stability pass on Planner + confirmation flow
+- [x] 34. Stability pass on Planner + confirmation flow
   - Handle edge cases gracefully in chat: no devices found, scan timeout, repeated/out-of-order
     questions, user declining the active-probe confirmation
   - _Person A_
@@ -312,7 +312,7 @@ this remains in `tasks.md` for the full build.
     findings are detected consistently (no flaky detection)
   - _Person B_
 
-- [ ] 36. Build one-command testbed reset script
+- [x] 36. Build one-command testbed reset script
   - `testbed/reset.sh` — restores the lab testbed to its known-good planted-misconfiguration
     state so the demo can be run repeatedly
   - _Person B_
@@ -326,7 +326,7 @@ this remains in `tasks.md` for the full build.
   - Full run-through of the demo script, recorded as a fallback in case of live-demo issues
   - _Person D_
 
-- [ ] 39. Draft company-facing one-pager
+- [x] 39. Draft company-facing one-pager
   - Summarise the four demonstrated capabilities, what's deferred and why, and the path from
     demo to full platform (references `tasks.md`)
   - _Person D_

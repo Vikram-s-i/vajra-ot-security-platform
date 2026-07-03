@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
+import ReactMarkdown from 'react-markdown';
 import { 
   Shield, 
   Cpu, 
@@ -204,7 +205,7 @@ function App() {
       {/* Sidebar Navigation */}
       <aside className="sidebar">
         <div className="sidebar-header">
-          <Shield size={24} className="text-cyan-400" style={{ color: '#06b6d4' }} />
+          <img src="/Vajra-OT.png" alt="Vajra-OT Logo" style={{ width: 28, height: 28, objectFit: 'contain' }} />
           <h2>VAJRA-OT</h2>
         </div>
         
@@ -271,7 +272,7 @@ function App() {
         <div className="chat-feed-container" ref={chatFeedRef}>
           {messages.length === 0 && (
             <div style={{ margin: 'auto', maxWidth: '600px', textAlign: 'center', color: '#94a3b8', padding: '40px 20px' }}>
-              <Shield size={56} style={{ color: '#3b82f6', margin: '0 auto 20px auto', opacity: 0.9 }} />
+              <img src="/Vajra-OT.png" alt="Vajra-OT Logo" style={{ width: 72, height: 72, objectFit: 'contain', margin: '0 auto 20px auto' }} />
               <h2 style={{ fontFamily: 'Outfit', fontWeight: 600, color: '#f8fafc', marginBottom: '12px', fontSize: '1.5rem' }}>
                 Vajra-OT Security Analyst
               </h2>
@@ -320,10 +321,8 @@ function App() {
                   </div>
 
                   {msg.type === 'text' && (
-                    <div className="bubble-text-wrapper">
-                      {msg.text.split('\n').map((line, idx) => (
-                        <p key={idx} style={{ marginBottom: line ? '8px' : '16px' }}>{line}</p>
-                      ))}
+                    <div className="bubble-text-wrapper react-markdown-wrapper">
+                      <ReactMarkdown>{msg.text}</ReactMarkdown>
                     </div>
                   )}
 
@@ -371,7 +370,7 @@ function App() {
                             <div>
                               <span style={{ fontSize: '0.75rem', color: '#64748b', display: 'block', marginBottom: '4px' }}>Services / Protocols:</span>
                               <div className="protocol-badge-list">
-                                {device.protocols.map((proto, pidx) => (
+                                {(device.protocols || []).map((proto, pidx) => (
                                   <span className="protocol-badge" key={pidx}>{proto}</span>
                                 ))}
                               </div>
@@ -415,7 +414,7 @@ function App() {
                             <div style={{ marginTop: '8px' }}>
                               <span style={{ fontSize: '0.75rem', color: '#64748b', display: 'block', marginBottom: '4px' }}>Protocols:</span>
                               <div className="protocol-badge-list">
-                                {device.protocols.map((proto, pidx) => (
+                                {(device.protocols || []).map((proto, pidx) => (
                                   <span className="protocol-badge" key={pidx}>{proto}</span>
                                 ))}
                               </div>
@@ -481,7 +480,7 @@ function App() {
                             <div className="recommendation-steps">
                               <strong>Action Steps:</strong>
                               <ol>
-                                {rec.steps.map((step, sidx) => (
+                                {(rec.steps || []).map((step, sidx) => (
                                   <li key={sidx}>{step}</li>
                                 ))}
                               </ol>
@@ -489,7 +488,7 @@ function App() {
                             
                             <div className="recommendation-meta">
                               <div className="meta-item">
-                                <strong>Tools Needed:</strong> {rec.tools_needed.join(', ')}
+                                <strong>Tools Needed:</strong> {(rec.tools_needed || []).join(', ')}
                               </div>
                               <div className="meta-item">
                                 <strong>Downtime:</strong> {rec.downtime_required ? 'Required' : 'Not Required'}

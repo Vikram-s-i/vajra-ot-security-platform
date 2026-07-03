@@ -695,3 +695,27 @@ body {
   0% { background-color: var(--text-secondary); }
   50%, 100% { background-color: var(--text-muted); }
 }
+
+/* React Markdown Styles */
+.react-markdown-wrapper p {
+  margin-bottom: 10px;
+}
+.react-markdown-wrapper p:last-child {
+  margin-bottom: 0;
+}
+.react-markdown-wrapper ul,
+.react-markdown-wrapper ol {
+  margin-bottom: 12px;
+  margin-top: 6px;
+  padding-left: 24px;
+}
+.react-markdown-wrapper li {
+  margin-bottom: 6px;
+}
+.react-markdown-wrapper strong {
+  color: var(--color-cyan);
+  font-weight: 600;
+}
+.react-markdown-wrapper em {
+  color: var(--text-muted);
+}

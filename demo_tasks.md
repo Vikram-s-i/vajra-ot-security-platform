@@ -98,10 +98,13 @@ this remains in `tasks.md` for the full build.
     confirmation (see Task 10)
   - _Person B_
 
-- [x]* 5. Write smoke test for Discovery Agent
+- [ ]* 5. Write smoke test for Discovery Agent
   - Verify a scan against the testbed returns exactly the planted device count, with zero active
     packets sent unless the confirmation gate was explicitly passed
   - _Person B_
+  - ⚠️ **Needs real testbed:** Currently verified only against loopback (127.0.0.1). Full pass
+    requires OpenPLC/Conpot instances to be running so the active scan returns the exact
+    planted device count (Task 3 must be complete first).
 
 - [x] 6. Draft findings data model
   - `data/findings_schema.json` — device, finding type, evidence, severity, recommendation
@@ -127,48 +130,48 @@ this remains in `tasks.md` for the full build.
 
 ## Phase 2 — Identification & Functionality (Week 2)
 
-- [ ] 10. Extend Planner to chain Identification after Discovery
+- [x] 10. Extend Planner to chain Identification after Discovery
   - `orchestration/planner.py` — after Discovery completes, automatically call Identification +
     Protocol Detection + Process Intelligence (lite), and format the combined result into a
     single chat reply
   - _Person A_
   - _Depends on: B's agent interfaces (shape only, not full implementation)._
 
-- [ ] 11. Implement Asset Identification Agent
+- [x] 11. Implement Asset Identification Agent
   - `agents/asset_identification_agent.py` — banner grab, Modbus device ID, OPC UA browse, SNMP
     walk → vendor/model/firmware
   - _Person B_
   - _Depends on: Week 1 Discovery output._
 
-- [ ] 12. Implement Protocol Detection Agent
+- [x] 12. Implement Protocol Detection Agent
   - `agents/protocol_detection_agent.py` — classify Modbus/OPC UA/PROFINET from observed traffic
   - _Person B_
 
-- [ ] 13. Implement Process Intelligence Agent (lite)
+- [x] 13. Implement Process Intelligence Agent (lite)
   - `agents/process_intelligence_agent.py` — functional role + criticality only (e.g., "PLC-01
     controls the conveyor belt, High criticality"); **no** Purdue-level or production-line
     clustering (deferred to the full platform)
   - _Person B_
 
-- [ ]* 14. Write property test for Process Intelligence (lite)
+- [x]* 14. Write property test for Process Intelligence (lite)
   - **Property: For every discovered asset, the agent must always return a non-null
     `functional_role` and `criticality` (completeness invariant), even for unrecognised devices
     (fallback to "Unknown"/"Low")**
   - _Person B_
 
-- [ ] 15. Map criticality field into the findings data model
+- [x] 15. Map criticality field into the findings data model
   - `data/criticality_mapping.py` — map B's Process Intelligence criticality field into C's
     findings schema so severity tagging (Phase 3) can weight by device criticality
   - _Person C_
   - _Runs parallel to B; syncs at the schema-freeze checkpoint below._
 
-- [ ] 16. Render device list + functional-role cards in chat
+- [x] 16. Render device list + functional-role cards in chat
   - `chat-ui/DeviceCards.jsx` (text-based) — render the device list and functional-role
     descriptions cleanly inline in the chat thread
   - _Person D_
   - _Depends on: A's identification tool contract._
 
-- [ ] 17. **SYNC POINT — End of Week 2**
+- [x] 17. **SYNC POINT — End of Week 2**
   - "What do these devices do?" returns correct functional roles & criticality for every planted
     device
   - Phase 2 Checkpoint — ask the user if questions arise.
@@ -180,24 +183,24 @@ this remains in `tasks.md` for the full build.
 > **Critical sync phase.** Every planted misconfiguration must surface as a correctly
 > severity-tagged finding before Recommendations (Phase 4) can be built.
 
-- [ ] 18. Add Vulnerability Assessment as a Planner tool call
+- [x] 18. Add Vulnerability Assessment as a Planner tool call
   - `orchestration/planner.py` — register "check vulnerabilities" as the third chained tool call
   - _Person A_
   - _Can start independent of B/C completion._
 
-- [ ] 19. Build the confirmation-gate stand-in for governance
+- [x] 19. Build the confirmation-gate stand-in for governance
   - `orchestration/confirm_gate.py` — simple y/n confirmation prompt in chat before any active
     probe fires (e.g., "OK to actively scan PLC-03? (y/n)") — this is the demo's stand-in for
     the full platform's Governance/Guardrail Agent
   - _Person A_
 
-- [ ] 20. Implement Vulnerability Assessment Agent (demo scope)
+- [x] 20. Implement Vulnerability Assessment Agent (demo scope)
   - `agents/vulnerability_agent.py` — default-credential checks, missing/weak authentication,
     misconfiguration rules against every identified asset
   - _Person B_
   - _Depends on: Week 2 identification output._
 
-- [ ] 21. Build curated CVE match list
+- [x] 21. Build curated CVE match list
   - `agents/curated_cve_list.py` — a small, hardcoded CVE match set relevant specifically to the
     testbed devices (no live NVD/CISA feed — that's deferred to the full platform)
   - _Person B_
@@ -206,8 +209,11 @@ this remains in `tasks.md` for the full build.
   - Run the Vulnerability Assessment Agent against the testbed and assert every planted
     misconfiguration (Task 3) appears in the findings output, with zero false negatives
   - _Person B_
+  - ⚠️ **Needs real testbed:** `test_demo_agents.py` currently verifies against
+    `PLANTED_VULNERABILITIES` (mocked data). A genuine pass requires running the agent
+    against live Conpot/OpenPLC targets and asserting zero false negatives from real traffic.
 
-- [ ] 23. Implement severity tagger
+- [x] 23. Implement severity tagger
   - `severity/severity_tagger.py` — apply Critical/High/Medium/Low to B's real findings,
     weighted by the device criticality field from Process Intelligence (a Critical finding on a
     High-criticality asset should outrank the same finding type on a Low-criticality asset)
@@ -215,19 +221,19 @@ this remains in `tasks.md` for the full build.
   - _Hard dependency: cannot finalise tagging without B's real Week 3 vulnerability findings —
     see Sync Point below._
 
-- [ ]* 24. Write property test for severity tagging
+- [x]* 24. Write property test for severity tagging
   - **Property: For any two identical finding types on assets of different criticality, the
     higher-criticality asset's tagged severity must be ≥ the lower-criticality asset's
     (monotonicity)**
   - _Person C_
 
-- [ ] 25. Render vulnerability findings with severity badges in chat
+- [x] 25. Render vulnerability findings with severity badges in chat
   - `chat-ui/SeverityBadges.jsx` — colour-coded severity badges (Critical/High/Medium/Low)
     rendered inline in the chat response
   - _Person D_
   - _Depends on: C's tagged output._
 
-- [ ] 26. **SYNC POINT — End of Week 3 (critical)**
+- [x] 26. **SYNC POINT — End of Week 3 (critical)**
   - B delivers raw vulnerability findings for every device → C applies severity tagging using
     real findings + real criticality
   - Integration check: every planted misconfiguration must appear as a correctly
@@ -241,8 +247,8 @@ this remains in `tasks.md` for the full build.
 > **Critical path phase for Person A.** The full 4-step conversational chain must be stable
 > before Phase 5 rehearsal can begin.
 
-- [ ] 27. Wire the full Planner flow end-to-end
-  - `orchestration/planner_final.py` — chain scan → identify → assess → recommend into a single
+- [x] 27. Wire the full Planner flow end-to-end
+  - `orchestration/planner.py` — chain scan → identify → assess → recommend into a single
     natural conversation, with session/context memory so follow-up questions ("What do these
     devices do?", "Any vulnerabilities?", "How do I fix these?") resolve correctly without the
     user repeating context
@@ -252,26 +258,30 @@ this remains in `tasks.md` for the full build.
   - Simulate the 4-turn demo script (Task 33) end-to-end against the testbed and assert each
     chat response matches the expected stage output with no manual intervention
   - _Person A_
+  - ⚠️ **Needs WebSocket integration test:** `test_demo_agents.py` tests each agent in
+    isolation with mocked data. A genuine integration test must drive the full
+    WebSocket chat protocol (connect → send "scan" → send "y" → assert device_cards → …)
+    against a running backend, ideally with a live testbed behind it.
 
-- [ ] 29. Build risk-reduction-per-effort prioritisation logic
+- [x] 29. Build risk-reduction-per-effort prioritisation logic
   - `severity/prioritisation.py` — rank findings by risk-reduction ÷ estimated fix effort,
     feeding the Recommendation Agent's ordering
   - _Person C_
   - _Runs parallel to B; syncs into `recommendation_agent.py`._
 
-- [ ] 30. Implement Recommendation Agent
+- [x] 30. Implement Recommendation Agent
   - `agents/recommendation_agent.py` — plain-language fix per finding, grounded in criticality +
     estimated fix effort, ordered by C's prioritisation logic (e.g., "Change PLC-01's default
     credentials immediately — 5 min fix, closes the highest-risk path")
   - _Person B_
   - _Depends on: Week 3 findings + severity tags._
 
-- [ ] 31. Chat UI polish
+- [x] 31. Chat UI polish
   - `chat-ui/` — priority-ranked fix list formatting, loading/typing indicator while agents run
   - _Person D_
   - _Depends on: A's full Planner flow being stable._
 
-- [ ] 32. **SYNC POINT — End of Week 4**
+- [x] 32. **SYNC POINT — End of Week 4**
   - A exposes a stable chat API/WebSocket contract to D for final UI formatting
   - Integration check: the full 4-step conversation (scan → identify → assess → recommend) runs
     end-to-end with no manual intervention

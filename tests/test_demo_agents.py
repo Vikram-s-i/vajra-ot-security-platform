@@ -5,6 +5,7 @@ Run:  python tests/test_demo_agents.py
 
 import sys
 import os
+from unittest.mock import patch, MagicMock
 
 # Force UTF-8 stdout so emoji print correctly on Windows terminals (cp1252 default)
 if sys.stdout.encoding and sys.stdout.encoding.lower() != "utf-8":
@@ -210,6 +211,65 @@ def test_recommendation_agent(prioritized_findings, process_enriched_assets):
     return recommendations
 
 
+def test_real_testbed_mode():
+    """Test agents in real testbed mode using mocks to simulate network protocols."""
+    print("\n=== Testing Real Testbed Mode (Active Probes) ===")
+    
+    mock_socket = MagicMock()
+    
+    def connect_ex_mock(addr):
+        ip, port = addr
+        if port in [5020, 1020, 8080]:
+            return 0
+        return 1
+        
+    mock_socket.connect_ex.side_effect = connect_ex_mock
+    
+    # Mock Modbus MEI response structure or HTTP banner responses
+    def recv_mock(num_bytes):
+        # Return a simulated HTTP OpenPLC response if scanned or Modbus bytes
+        return b"HTTP/1.1 200 OK\r\nServer: Conpot\r\n\r\nconpot"
+        
+    mock_socket.recv.side_effect = recv_mock
+    
+    with patch('socket.socket', return_value=mock_socket):
+        # 1. Test active discovery
+        from agents.discovery_agent import DiscoveryAgent
+        discovery = DiscoveryAgent(target_subnet="127.0.0.1")
+        discovered = discovery.run_discovery(authorized=True)
+        assert len(discovered) > 0, "Should discover hosts"
+        assert "id" in discovered[0], "Missing ID in discovered hosts"
+        
+        # 2. Test live asset identification
+        from agents.asset_identification_agent import AssetIdentificationAgent
+        id_agent = AssetIdentificationAgent()
+        identified = id_agent.identify_assets(discovered, use_real_testbed=True)
+        assert identified[0]["vendor"] == "Siemens", f"Expected Siemens, got {identified[0]['vendor']}"
+        assert identified[0]["_data_source"] == "real_testbed"
+        
+        # 3. Test protocol detection
+        from agents.protocol_detection_agent import ProtocolDetectionAgent
+        proto_agent = ProtocolDetectionAgent()
+        protocol_enriched = proto_agent.detect_protocols(identified, use_real_testbed=True)
+        assert "protocols" in protocol_enriched[0]
+        assert protocol_enriched[0]["_data_source"] == "real_testbed"
+        
+        # 4. Test vulnerability assessment
+        from agents.vulnerability_agent import VulnerabilityAssessmentAgent
+        vuln_agent = VulnerabilityAssessmentAgent()
+        
+        # Mock HTTP responses for default credentials
+        mock_resp = MagicMock()
+        mock_resp.read.return_value = b"Dashboard"
+        mock_resp.geturl.return_value = "http://127.0.0.1:8080/login"
+        
+        with patch('urllib.request.urlopen', return_value=mock_resp):
+            findings = vuln_agent.assess_vulnerabilities(protocol_enriched, use_real_testbed=True)
+            assert len(findings) > 0, "Should find live vulnerabilities"
+            
+    print("✅ Real Testbed Mode: PASS")
+
+
 def run_all_tests():
     """Run all agent tests in pipeline order."""
     print("=" * 60)
@@ -229,6 +289,9 @@ def run_all_tests():
         
         # Phase 4: Recommendations
         recommendations = test_recommendation_agent(prioritized, process_enriched)
+        
+        # Test active real testbed flow code paths
+        test_real_testbed_mode()
         
         print("\n" + "=" * 60)
         print("✅ ALL TESTS PASSED")

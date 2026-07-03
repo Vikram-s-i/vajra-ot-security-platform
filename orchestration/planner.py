@@ -213,10 +213,8 @@ class Planner:
 
         # ---------- Testbed fallback with clear indicator ----------
         if self.testbed_available:
-            # TODO: Real testbed integration
-            # results = self.discovery_agent.run_discovery(authorized=authorized)
-            logger.info("🟢 REAL MODE: Would use live testbed discovery (not yet implemented)")
-            results = MOCKED_DISCOVERED_ASSETS  # Temporary until testbed connected
+            logger.info("🟢 REAL MODE: Executing live testbed discovery")
+            results = self.discovery_agent.run_discovery(authorized=authorized)
         else:
             # MOCKED MODE: Use simulated testbed data
             logger.info("🔴 MOCKED MODE: Using simulated testbed data")
@@ -345,7 +343,8 @@ class Planner:
         }
         time.sleep(0.8)
         findings = self.vulnerability_agent.assess_vulnerabilities(
-            self.session_data["process_enriched_assets"]
+            self.session_data["process_enriched_assets"],
+            use_real_testbed=self.testbed_available
         )
         self.session_data["findings"] = findings
 

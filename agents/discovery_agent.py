@@ -172,9 +172,15 @@ class DiscoveryAgent:
                 res = self.active_discovery(ip, authorized=True)
                 if res and len(res["ports"]) > 0:
                     active_results.append(res)
+            
+            # Assign IDs
+            for idx, asset in enumerate(active_results, start=1):
+                asset["id"] = f"asset-{idx:03d}"
             return active_results
         else:
             print("[Discovery Agent] Active scanning not authorized. Returning passive cache only.")
+            for idx, asset in enumerate(passive_hosts, start=1):
+                asset["id"] = f"asset-{idx:03d}"
             return passive_hosts
 
 if __name__ == "__main__":

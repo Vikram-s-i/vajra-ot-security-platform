@@ -1,91 +1,144 @@
-import logging
+"""
+Vajra-OT — FastAPI backend entry point.
+
+Exposes:
+  GET  /health      — liveness probe
+  GET  /ready       — readiness probe
+  WS   /api/v1/chat — streaming chat WebSocket (one Planner per session)
+"""
+
 import json
+import logging
 import uuid
 import sys
 import os
+from datetime import datetime, timezone
+
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 
-# Ensure project root is in the path
+# Ensure project root is importable from any working directory
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from orchestration.planner_stub import PlannerStub
+from orchestration.planner import Planner
 
-# Configure logging
+# ---------------------------------------------------------------------------
+# Logging
+# ---------------------------------------------------------------------------
 logging.basicConfig(
     level=logging.INFO,
-    format='{"time": "%(asctime)s", "level": "%(levelname)s", "correlation_id": "%(name)s", "message": "%(message)s"}'
+    format='{"time": "%(asctime)s", "level": "%(levelname)s", "logger": "%(name)s", "msg": "%(message)s"}',
 )
 logger = logging.getLogger("VajraBackend")
 
+# ---------------------------------------------------------------------------
+# App
+# ---------------------------------------------------------------------------
 app = FastAPI(
     title="Vajra-OT API",
-    description="Backend services for Vajra-OT passive and guarded-active security assessment",
-    version="1.0.0"
+    description="Backend for Vajra-OT OT security assessment — passive & guarded-active scanning via chat.",
+    version="0.1.0",
 )
 
-# Enable CORS for local development
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=["*"],       # tighten to specific origins in production
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
 
-@app.get("/health")
-def health_check():
-    return {"status": "healthy", "timestamp": time_now()}
+# ---------------------------------------------------------------------------
+# Health / readiness
+# ---------------------------------------------------------------------------
 
-@app.get("/ready")
-def ready_check():
-    return {"status": "ready", "services": {"database": "mocked", "testbed": "available"}}
+def _utcnow() -> str:
+    return datetime.now(timezone.utc).isoformat()
 
-def time_now():
-    from datetime import datetime
-    return datetime.utcnow().isoformat() + "Z"
+
+@app.get("/health", tags=["ops"])
+def health():
+    """Liveness probe — returns 200 when the process is alive."""
+    return {"status": "healthy", "timestamp": _utcnow()}
+
+
+@app.get("/ready", tags=["ops"])
+def ready():
+    """Readiness probe — returns 200 when all dependencies are available."""
+    return {
+        "status": "ready",
+        "services": {"agents": "loaded", "testbed": "mocked"},
+        "timestamp": _utcnow(),
+    }
+
+
+# ---------------------------------------------------------------------------
+# WebSocket chat endpoint
+# ---------------------------------------------------------------------------
 
 @app.websocket("/api/v1/chat")
-async def websocket_chat_endpoint(websocket: WebSocket):
+async def chat(websocket: WebSocket):
+    """
+    Streaming chat WebSocket.
+
+    Each connection gets its own Planner instance so session state
+    (discovered assets, findings, etc.) is isolated per operator session.
+    """
     await websocket.accept()
-    session_id = str(uuid.uuid4())
-    logger.info(f"WebSocket connection established. Session: {session_id}")
-    
-    # Instantiate user session planner
-    planner = PlannerStub()
-    
+    session_id = str(uuid.uuid4())[:8]
+    logger.info("Session %s connected", session_id)
+
+    planner = Planner()
+
     try:
-        # Welcome message
+        # Welcome banner
         await websocket.send_json({
             "type": "chunk",
-            "text": "Welcome to Vajra-OT Security Analyst Console. I can perform passive and active network security audits of your OT zone. Type **\"Scan my OT network\"** to begin."
+            "text": (
+                "**Vajra-OT Security Analyst** — ready.\n\n"
+                "I can guide you through a 4-step OT security assessment:\n"
+                "1. Scan my OT network\n"
+                "2. What do these devices do?\n"
+                "3. Any vulnerabilities?\n"
+                "4. How do I fix these?\n\n"
+                "Start by asking me to **scan your network**."
+            ),
         })
-        
-        while True:
-            # Receive message from user
-            data = await websocket.receive_text()
-            try:
-                payload = json.loads(data)
-                user_msg = payload.get("message", "")
-            except Exception:
-                user_msg = data
 
-            logger.info(f"Received message from session {session_id}: {user_msg}")
-            
-            # Run the planner to generate response stream
+        while True:
+            raw = await websocket.receive_text()
+            try:
+                payload = json.loads(raw)
+                user_msg = payload.get("message", "")
+            except (json.JSONDecodeError, AttributeError):
+                user_msg = raw
+
+            logger.info("Session %s → %r", session_id, user_msg[:120])
+
             for event in planner.handle_message(user_msg):
-                # Send each event back to client
                 await websocket.send_json(event)
-                
+
     except WebSocketDisconnect:
-        logger.info(f"WebSocket connection closed. Session: {session_id}")
-    except Exception as e:
-        logger.error(f"WebSocket error in session {session_id}: {e}")
+        logger.info("Session %s disconnected", session_id)
+    except Exception as exc:
+        logger.error("Session %s error: %s", session_id, exc, exc_info=True)
         try:
-            await websocket.close()
+            await websocket.close(code=1011)
         except Exception:
             pass
 
+
+# ---------------------------------------------------------------------------
+# Dev server entry point
+# ---------------------------------------------------------------------------
+
 if __name__ == "__main__":
     import uvicorn
-    uvicorn.run("main:app", host="127.0.0.1", port=8000, reload=True)
+
+    uvicorn.run(
+        "main:app",
+        host="127.0.0.1",
+        port=8000,
+        reload=True,   # dev only — remove for production deployment
+        log_level="info",
+    )

@@ -75,6 +75,32 @@ class RecommendationAgent:
             "tools_needed": ["Network segmentation", "IDS/IPS", "VPN"],
             "downtime_required": False,
             "safety_considerations": "Network changes must be tested to avoid control disruption"
+        },
+        "open_unused_ports": {
+            "action": "Close Unused Network Ports",
+            "steps": [
+                "Review current open ports against required services",
+                "Identify non-essential services (e.g., FTP, Telnet) running on the device",
+                "Disable unused services via device configuration",
+                "Verify normal operations are unaffected",
+                "Update baseline configuration documentation"
+            ],
+            "tools_needed": ["Port scanner", "Device configuration manual"],
+            "downtime_required": False,
+            "safety_considerations": "Ensure port closure does not disrupt legitimate OT communication"
+        },
+        "unrestricted_remote_access": {
+            "action": "Secure Remote Access",
+            "steps": [
+                "Identify all remote access points (e.g., RDP, VNC, SSH) to the OT environment",
+                "Implement Multi-Factor Authentication (MFA) for all remote sessions",
+                "Restrict remote access to jump servers or jump hosts within a DMZ",
+                "Configure session timeouts and audit logging",
+                "Review access logs for unauthorized attempts"
+            ],
+            "tools_needed": ["VPN/Jump Server", "MFA Solution", "Firewall"],
+            "downtime_required": False,
+            "safety_considerations": "Coordinate with remote engineers to avoid locking them out during emergencies"
         }
     }
     
@@ -116,13 +142,21 @@ class RecommendationAgent:
         priority_rank = finding.get("priority_rank")
         
         # Get template
-        template = self.REMEDIATION_TEMPLATES.get(
-            finding_type,
-            self._get_generic_template()
-        )
+        is_generic = False
+        template = self.REMEDIATION_TEMPLATES.get(finding_type)
+        if not template:
+            template = self._get_generic_template()
+            is_generic = True
         
         # Generate context-aware description
         description = self._generate_description(finding, asset, template)
+        
+        if is_generic:
+            description = (
+                f"⚠️ Notice: The misconfiguration '{finding_type}' is out of style "
+                "(no specific template found). Applying universal remediation guidelines.\n\n"
+                f"{description}"
+            )
         
         # Generate urgency message
         urgency = self._generate_urgency(finding, asset)

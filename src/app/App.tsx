@@ -1,0 +1,1269 @@
+import { useState, useRef, useEffect, createContext, useContext, useCallback } from "react";
+import { motion, AnimatePresence } from "motion/react";
+import vajraLogo from "@/imports/WhatsApp_Image_2026-07-07_at_6.29.03_PM.jpeg";
+import {
+  Shield, AlertTriangle, Settings, HelpCircle,
+  Moon, Sun, Send, Copy, RefreshCw, Cpu, Network,
+  Server, Clock, Lock, Menu, Layers, Check,
+  Wifi, Activity, ArrowRight, ChevronRight,
+  X, Download, ExternalLink, Eye, Award,
+  ChevronDown, Database, Terminal, Share2,
+  Search, ThumbsUp, ThumbsDown, ShieldAlert,
+  Zap, Plus, Pin, MessageSquare, Edit2,
+} from "lucide-react";
+
+// ─── Types ────────────────────────────────────────────────────────────────────
+
+type Page = "chat" | "topology" | "vulndb";
+type ResponseType = "text" | "discovery" | "assets" | "protocols" | "vulnerabilities" | "recommendations";
+
+interface Message {
+  id: string;
+  role: "user" | "assistant";
+  content: string;
+  responseType?: ResponseType;
+  timestamp: Date;
+  isNew?: boolean;
+}
+
+interface RightPanelItem {
+  type: "device" | "vuln" | "asset" | "protocol";
+  data: Record<string, any>;
+}
+
+const RPCtx = createContext<((item: RightPanelItem) => void) | null>(null);
+
+// ─── Sidebar Navigation Data ──────────────────────────────────────────────────
+
+const NAV_ITEMS: { id: string; label: string; icon: React.ElementType; page: Page }[] = [
+  { id: "chat",     label: "Threat Assessment Chat", icon: Terminal, page: "chat"     },
+  { id: "topology", label: "Asset Topology",          icon: Share2,   page: "topology" },
+  { id: "vulndb",   label: "Vulnerability Database",  icon: Database, page: "vulndb"  },
+];
+
+const TARGET_ENV = {
+  name: "ICS Test Environment",
+  fields: [
+    { key: "Scope",      value: "127.0.0.1" },
+    { key: "Modbus TCP", value: "5020"      },
+    { key: "S7Comm",     value: "1020"      },
+    { key: "HMI HTTP",   value: "8080"      },
+  ],
+};
+
+// ─── Conversation History ─────────────────────────────────────────────────────
+
+interface ConvItem { id: string; title: string; time: string; pinned?: boolean; }
+
+const CONVERSATIONS: ConvItem[] = [
+  { id: "c1", title: "Weekly OT Security Scan",       time: "Today",     pinned: true  },
+  { id: "c2", title: "PLC Firmware Assessment",        time: "Today",     pinned: true  },
+  { id: "c3", title: "Modbus Protocol Audit",          time: "Yesterday"               },
+  { id: "c4", title: "SCADA Vulnerability Report",     time: "Yesterday"               },
+  { id: "c5", title: "Network Segmentation Review",    time: "Jun 30"                  },
+  { id: "c6", title: "ICS Asset Inventory",            time: "Jun 28"                  },
+  { id: "c7", title: "Siemens PLC CVE Analysis",       time: "Jun 25"                  },
+  { id: "c8", title: "HMI Access Control Review",      time: "Jun 22"                  },
+];
+
+// ─── Suggestion Prompts ───────────────────────────────────────────────────────
+
+const SUGGESTION_PROMPTS = [
+  { icon: Search,        label: "Discover ICS/SCADA assets",   type: "discovery"       as ResponseType, query: "Discover all ICS/SCADA assets on the network" },
+  { icon: AlertTriangle, label: "Assess OT vulnerabilities",    type: "vulnerabilities" as ResponseType, query: "Perform a full vulnerability assessment on all OT assets" },
+  { icon: Wifi,          label: "Identify active protocols",    type: "protocols"       as ResponseType, query: "Identify all active industrial protocols in use" },
+  { icon: Zap,           label: "Generate remediation plan",    type: "recommendations" as ResponseType, query: "Generate a prioritised remediation plan for OT infrastructure" },
+  { icon: Cpu,           label: "Profile industrial assets",    type: "assets"          as ResponseType, query: "Identify and classify all industrial assets on the network" },
+  { icon: Network,       label: "Show network topology",        type: "discovery"       as ResponseType, query: "Show the complete OT network topology and zone segmentation" },
+];
+
+// ─── Response Text ────────────────────────────────────────────────────────────
+
+const RESPONSE_TEXT: Record<ResponseType, string> = {
+  text:            "How can I assist with your OT security assessment today?",
+  discovery:       "OT network scan complete.\n\nI discovered **47 devices** across **3 VLANs** and flagged **12 high-risk assets** requiring immediate attention.\n\nClick any device row to open the full detail panel.",
+  assets:          "Asset identification complete.\n\nI profiled **47 industrial assets** categorised by function, criticality, and network zone.\n\nClick any card to view the complete profile.",
+  protocols:       "Protocol analysis complete.\n\nI detected **8 industrial protocols** actively in use. Several present critical security gaps.\n\nClick any row for the full security breakdown.",
+  vulnerabilities: "Vulnerability scan complete.\n\n**30 security findings** identified — **3 critical** requiring immediate remediation.\n\nClick any finding to view CVE details, evidence, and mitigation steps.",
+  recommendations: "Threat analysis complete.\n\n**4 prioritised remediation actions** ranked by risk-reduction impact. Expand any item for step-by-step implementation guidance.",
+};
+
+// ─── Domain Data ──────────────────────────────────────────────────────────────
+
+const DISCOVERY_DEVICES = [
+  { name: "SIMATIC S7-1500 PLC",   ip: "192.168.10.12", vendor: "Siemens",   model: "6ES7515-2AM02",  firmware: "v2.9.2",  protocol: "S7Comm",      status: "online",  crit: "critical", ports: "102, 443",    zone: "OT-ZONE-A", lastSeen: "2 min ago"  },
+  { name: "ControlLogix 5580",      ip: "192.168.10.24", vendor: "Rockwell",  model: "1756-L83E",      firmware: "v32.011", protocol: "EtherNet/IP", status: "online",  crit: "high",     ports: "44818, 2222", zone: "OT-ZONE-A", lastSeen: "1 min ago"  },
+  { name: "SIMATIC HMI KTP900",     ip: "192.168.20.5",  vendor: "Siemens",   model: "6AV2-123-2JB03", firmware: "v16.0",   protocol: "Modbus/TCP",  status: "online",  crit: "medium",   ports: "502, 80",     zone: "OT-ZONE-B", lastSeen: "3 min ago"  },
+  { name: "PI Data Historian",      ip: "192.168.30.2",  vendor: "OSIsoft",   model: "PI Server 2023", firmware: "2023 R2", protocol: "OPC-UA",      status: "online",  crit: "high",     ports: "4840, 443",   zone: "DMZ",       lastSeen: "5 min ago"  },
+  { name: "SEL 751 Feeder Relay",   ip: "192.168.10.45", vendor: "SEL",       model: "751-0-R7",       firmware: "R105",    protocol: "DNP3",        status: "online",  crit: "critical", ports: "20000, 102",  zone: "OT-ZONE-A", lastSeen: "Just now"   },
+  { name: "DeltaV DCS Controller",  ip: "192.168.10.67", vendor: "Emerson",   model: "MD-PLC-002",     firmware: "v14.3.1", protocol: "PROFINET",    status: "offline", crit: "medium",   ports: "34964",       zone: "OT-ZONE-C", lastSeen: "47 min ago" },
+];
+
+const ASSET_ITEMS = [
+  { name: "Siemens S7-1500 PLC",   vendor: "Siemens", model: "6ES7515",      fn: "Main Process Controller", role: "Level 1 Control",     fw: "v2.9.2",  crit: "critical", seg: "OT-ZONE-A", os: "SIMATIC Firmware",    type: "PLC"   },
+  { name: "Wonderware HMI Server", vendor: "Aveva",   model: "InTouch 2023", fn: "Operator Interface",       role: "Level 2 Supervision", fw: "2023.1",  crit: "high",     seg: "DMZ",       os: "Windows Server 2019", type: "HMI"   },
+  { name: "Emerson DeltaV SCADA",  vendor: "Emerson", model: "DeltaV v14",   fn: "Process Supervision",      role: "Level 3 SCADA",       fw: "v14.3.1", crit: "high",     seg: "OT-ZONE-B", os: "Windows Server 2016", type: "SCADA" },
+  { name: "ABB RTU560 Series",     vendor: "ABB",     model: "RTU560C",      fn: "Remote Terminal Unit",     role: "Field Device I/O",    fw: "v12.1.3", crit: "medium",   seg: "OT-ZONE-A", os: "RTU Embedded OS",     type: "RTU"   },
+];
+
+const PROTOCOLS = [
+  { name: "S7Comm",      port: 102,   devices: 6,  sec: "none",    risk: "critical", desc: "No authentication — replay attack vulnerability",  enc: "None",    auth: "None",            standard: "Siemens Proprietary" },
+  { name: "Modbus/TCP",  port: 502,   devices: 18, sec: "none",    risk: "high",     desc: "No authentication or encryption",                  enc: "None",    auth: "None",            standard: "IEC 61158"           },
+  { name: "MQTT",        port: 1883,  devices: 3,  sec: "none",    risk: "high",     desc: "Plaintext broker, no TLS configured",               enc: "None",    auth: "None",            standard: "OASIS MQTT v3.1.1"   },
+  { name: "EtherNet/IP", port: 44818, devices: 7,  sec: "none",    risk: "medium",   desc: "Allen-Bradley PLC communications",                  enc: "None",    auth: "None",            standard: "ODVA EtherNet/IP"    },
+  { name: "DNP3",        port: 20000, devices: 5,  sec: "basic",   risk: "medium",   desc: "Limited authentication support",                    enc: "None",    auth: "Basic Challenge", standard: "IEEE 1815"           },
+  { name: "PROFINET",    port: 34964, devices: 4,  sec: "none",    risk: "medium",   desc: "Siemens industrial Ethernet standard",              enc: "None",    auth: "None",            standard: "IEC 61158-6-10"      },
+  { name: "OPC-UA",      port: 4840,  devices: 9,  sec: "tls",     risk: "low",      desc: "Certificate-based auth, TLS encrypted",            enc: "TLS 1.2", auth: "X.509 Cert",      standard: "IEC 62541"           },
+  { name: "IEC 61850",   port: 102,   devices: 2,  sec: "partial", risk: "low",      desc: "Partial GOOSE security configured",                 enc: "Partial", auth: "Basic",           standard: "IEC 61850"           },
+];
+
+const VULNS = [
+  { cve: "CVE-2023-44193", sev: "critical", cvss: 9.8, device: "Siemens S7-1500 PLC",    title: "Remote Code Execution via S7Comm",       desc: "Unauthenticated RCE via crafted packet on port 102 — full PLC compromise possible.",    evidence: "Port 102 open; S7Comm traffic without session auth headers confirmed",                    mit: "Apply SA-2023-001 patch. Enable TLS on S7Comm. Restrict port 102.",          eta: "4h" },
+  { cve: "CVE-2023-38031", sev: "critical", cvss: 9.1, device: "Modbus Devices (18)",     title: "No Authentication on Modbus Port 502",   desc: "All 18 Modbus devices accept unauthenticated read/write from any host.",                evidence: "Unauthenticated FC 1, 3, 5, 6, 15, 16 accepted from all IPs",                            mit: "Deploy Modbus proxy firewall. Whitelist authorised source IPs.",             eta: "2h" },
+  { cve: "CVE-2022-38765", sev: "high",     cvss: 8.2, device: "Wonderware HMI Server",   title: "InTouch Path Traversal Vulnerability",   desc: "Directory traversal exposes config files with OT credentials and process setpoints.",    evidence: "HTTP GET /../../../config.ini returns HTTP 200 with plaintext credentials",              mit: "Update to InTouch 2023 SP1. Restrict web server access via VLAN ACL.",       eta: "6h" },
+  { cve: "CVE-2023-29144", sev: "high",     cvss: 7.8, device: "MQTT Broker (Port 1883)", title: "Unencrypted MQTT Communication Channel", desc: "MQTT without TLS — credential interception and MITM injection achievable.",             evidence: "Wireshark confirms plaintext CONNECT packets with credentials on VLAN 20",               mit: "Enable TLS on port 8883. Rotate all MQTT credentials.",                      eta: "3h" },
+];
+
+const RECS = [
+  { p: 1, title: "Patch S7-1500 Critical RCE",         cat: "Patching",       time: "4 hours", diff: "Medium", risk: 35, impact: "Eliminates highest-risk RCE vector against PLC fleet.",            steps: ["Download SA-2023-001 from Siemens support portal", "Schedule 2-hour maintenance window", "Apply patch to S7-1500 units sequentially", "Enable TLS on S7Comm and verify continuity"] },
+  { p: 2, title: "Purdue Model Network Segmentation",   cat: "Network",        time: "3 days",  diff: "Hard",   risk: 28, impact: "Eliminates lateral movement paths between IT/OT zones.",           steps: ["Deploy industrial firewall between DMZ and OT zones", "Configure per IEC 62443 SL2", "Restrict inter-zone traffic to required ports only", "Deploy OT-specific IDS for visibility"] },
+  { p: 3, title: "Modbus Authentication Controls",      cat: "Access Control", time: "1 day",   diff: "Medium", risk: 22, impact: "Blocks unauthorised command injection to 18 field devices.",       steps: ["Deploy Modbus proxy firewall inline", "Create IP allowlists for authorised sources", "Block FC 5/6/15/16 from untrusted hosts", "Integrate anomaly detection into SIEM"] },
+  { p: 4, title: "Enable TLS on MQTT Broker",           cat: "Encryption",     time: "2 hours", diff: "Easy",   risk: 15, impact: "Encrypts all IoT comms; eliminates credential exposure.",          steps: ["Generate TLS certs via internal CA", "Update broker for mTLS on port 8883", "Update all client configs", "Disable plaintext port 1883"] },
+];
+
+// ─── Helpers ──────────────────────────────────────────────────────────────────
+
+function sevBadge(s: string) {
+  const m: Record<string, string> = {
+    critical: "bg-red-500/15 text-red-400 border-red-500/30",
+    high:     "bg-orange-500/15 text-orange-400 border-orange-500/30",
+    medium:   "bg-amber-500/15 text-amber-400 border-amber-500/30",
+    low:      "bg-blue-500/15 text-blue-400 border-blue-500/30",
+  };
+  return m[s] ?? "bg-slate-500/15 text-slate-400 border-slate-500/30";
+}
+
+function riskText(r: string) {
+  const m: Record<string, string> = { critical: "text-red-400", high: "text-orange-400", medium: "text-amber-400", low: "text-green-400" };
+  return m[r] ?? "text-slate-400";
+}
+
+function detectIntent(q: string): ResponseType {
+  const l = q.toLowerCase();
+  if (l.includes("scan") || l.includes("discover") || l.includes("topology") || l.includes("inventory")) return "discovery";
+  if (l.includes("asset") || l.includes("identify") || l.includes("plc") || l.includes("hmi")) return "assets";
+  if (l.includes("protocol") || l.includes("modbus") || l.includes("mqtt") || l.includes("opc")) return "protocols";
+  if (l.includes("vulnerab") || l.includes("cve") || l.includes("patch")) return "vulnerabilities";
+  if (l.includes("recommend") || l.includes("remediat") || l.includes("harden") || l.includes("plan")) return "recommendations";
+  return "text";
+}
+
+// ─── Streaming Text Hook ──────────────────────────────────────────────────────
+
+function useStreamText(full: string, enabled: boolean) {
+  const [shown, setShown] = useState(enabled ? "" : full);
+  const [done,  setDone]  = useState(!enabled);
+  useEffect(() => {
+    if (!enabled) return;
+    let i = 0;
+    const ms = Math.max(6, Math.min(20, Math.floor(1400 / full.length)));
+    const t = setInterval(() => {
+      i++;
+      setShown(full.slice(0, i));
+      if (i >= full.length) { clearInterval(t); setDone(true); }
+    }, ms);
+    return () => clearInterval(t);
+  }, []); // eslint-disable-line
+  return { shown, done };
+}
+
+// ─── Vajra Logo ───────────────────────────────────────────────────────────────
+
+function Logo({ size = 32, className = "" }: { size?: number; className?: string }) {
+  return (
+    <img src={vajraLogo} alt="Vajra OT"
+      className={`object-cover rounded-lg ${className}`}
+      style={{ width: size, height: size }}/>
+  );
+}
+
+// ─── Loading Screen ───────────────────────────────────────────────────────────
+
+function LoadingScreen({ onDone }: { onDone: () => void }) {
+  useEffect(() => { const t = setTimeout(onDone, 2000); return () => clearTimeout(t); }, [onDone]);
+  return (
+    <motion.div initial={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.4 }}
+      className="fixed inset-0 z-50 flex flex-col items-center justify-center gap-8" style={{ background: "#090E1A" }}>
+      <motion.div initial={{ scale: 0.8, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} transition={{ duration: 0.4 }}
+        className="flex flex-col items-center gap-5">
+        <motion.div className="w-24 h-24 rounded-2xl overflow-hidden"
+          style={{ border: "1.5px solid rgba(212,160,23,0.5)" }}
+          animate={{ boxShadow: ["0 0 0 rgba(212,160,23,0)", "0 0 60px rgba(212,160,23,0.45)", "0 0 0 rgba(212,160,23,0)"] }}
+          transition={{ duration: 2.2, repeat: Infinity }}>
+          <img src={vajraLogo} alt="Vajra OT" className="w-full h-full object-cover"/>
+        </motion.div>
+        <div className="text-center">
+          <p className="text-2xl font-bold text-white tracking-tight">Vajra OT</p>
+          <p className="text-sm mt-1.5" style={{ color: "rgba(255,255,255,0.35)" }}>OT Security Assessment Console</p>
+        </div>
+      </motion.div>
+      <div className="w-48 h-0.5 rounded-full overflow-hidden" style={{ background: "rgba(255,255,255,0.06)" }}>
+        <motion.div className="h-full rounded-full" style={{ background: "linear-gradient(90deg,#D4A017,#F59E0B)" }}
+          initial={{ width: "0%" }} animate={{ width: "100%" }} transition={{ duration: 1.7, ease: "easeInOut" }}/>
+      </div>
+      <p className="text-[11px] tracking-widest" style={{ color: "rgba(255,255,255,0.18)", fontFamily: "JetBrains Mono,monospace" }}>
+        INITIALISING SECURITY ENGINE
+      </p>
+    </motion.div>
+  );
+}
+
+// ─── Shimmer / Skeleton ───────────────────────────────────────────────────────
+
+function Shimmer({ className = "" }: { className?: string }) {
+  return (
+    <motion.div className={`rounded-lg bg-muted ${className}`}
+      animate={{ opacity: [0.45, 0.8, 0.45] }} transition={{ duration: 1.6, repeat: Infinity }}/>
+  );
+}
+
+function SkeletonCards({ type }: { type: ResponseType }) {
+  if (type === "discovery" || type === "assets") return (
+    <div className="space-y-2 mt-4">
+      <div className="grid grid-cols-4 gap-2">{[0,1,2,3].map(i => <Shimmer key={i} className="h-14"/>)}</div>
+      {[0,1,2,3].map(i => <Shimmer key={i} className="h-11"/>)}
+    </div>
+  );
+  if (type === "vulnerabilities") return (
+    <div className="space-y-2 mt-4">
+      <div className="grid grid-cols-4 gap-2">{[0,1,2,3].map(i => <Shimmer key={i} className="h-14"/>)}</div>
+      {[0,1,2].map(i => <Shimmer key={i} className="h-20"/>)}
+    </div>
+  );
+  return <div className="space-y-2 mt-4">{[0,1,2,3].map(i => <Shimmer key={i} className="h-11"/>)}</div>;
+}
+
+// ─── Inline Markdown Renderer ─────────────────────────────────────────────────
+
+function inlineParts(s: string): React.ReactNode {
+  return s.split(/(\*\*[^*]+\*\*|`[^`]+`)/g).map((p, i) => {
+    if (p.startsWith("**") && p.endsWith("**")) return <strong key={i} className="font-semibold text-foreground">{p.slice(2,-2)}</strong>;
+    if (p.startsWith("`")  && p.endsWith("`"))  return <code key={i} className="text-[11px] font-mono px-1.5 py-0.5 rounded bg-secondary text-primary mx-0.5" style={{ fontFamily:"JetBrains Mono,monospace" }}>{p.slice(1,-1)}</code>;
+    return <span key={i}>{p}</span>;
+  });
+}
+
+function RenderText({ text, cursor }: { text: string; cursor: boolean }) {
+  const lines = text.split("\n");
+  const nodes: React.ReactNode[] = [];
+  let buf: string[] = [];
+
+  function flush() {
+    if (!buf.length) return;
+    nodes.push(
+      <ul key={nodes.length} className="space-y-1.5 my-2">
+        {buf.map((item, i) => (
+          <li key={i} className="flex items-start gap-2.5 text-sm text-muted-foreground leading-relaxed">
+            <span className="w-1.5 h-1.5 rounded-full bg-primary/60 flex-shrink-0 mt-[7px]"/>
+            <span>{inlineParts(item)}</span>
+          </li>
+        ))}
+      </ul>
+    );
+    buf = [];
+  }
+
+  lines.forEach((line, i) => {
+    const tr = line.trim();
+    if (!tr) { flush(); nodes.push(<div key={nodes.length} className="h-2"/>); return; }
+    if (tr.startsWith("- ") || tr.startsWith("• ")) { buf.push(tr.replace(/^[-•]\s/, "")); return; }
+    flush();
+    const isLast = i === lines.length - 1;
+    nodes.push(
+      <p key={nodes.length} className="text-sm text-foreground/90 leading-7">
+        {inlineParts(tr)}
+        {cursor && isLast && (
+          <motion.span className="inline-block w-0.5 h-4 bg-primary ml-[2px] align-text-bottom"
+            animate={{ opacity: [1, 0, 1] }} transition={{ duration: 0.65, repeat: Infinity }}/>
+        )}
+      </p>
+    );
+  });
+  flush();
+  return <div className="space-y-0.5">{nodes}</div>;
+}
+
+// ─── Response Card Components ─────────────────────────────────────────────────
+
+function DiscoveryCards() {
+  const open = useContext(RPCtx);
+  const stats = [
+    { label: "Devices",   value: "47", color: "#3B82F6" },
+    { label: "VLANs",     value: "3",  color: "#06B6D4" },
+    { label: "Protocols", value: "8",  color: "#8B5CF6" },
+    { label: "High Risk", value: "12", color: "#EF4444" },
+  ];
+  return (
+    <motion.div initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} className="mt-4 space-y-3">
+      <div className="grid grid-cols-4 gap-2">
+        {stats.map(s => (
+          <div key={s.label} className="bg-card border border-border rounded-xl p-3 text-center">
+            <p className="text-xl font-bold" style={{ color: s.color, fontFamily: "JetBrains Mono,monospace" }}>{s.value}</p>
+            <p className="text-[11px] text-muted-foreground mt-1">{s.label}</p>
+          </div>
+        ))}
+      </div>
+      <div className="rounded-xl border border-border overflow-hidden bg-card divide-y divide-border">
+        {DISCOVERY_DEVICES.map((d, i) => (
+          <motion.button key={d.ip} initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 0.04*i }}
+            onClick={() => open?.({ type: "device", data: d })}
+            className="w-full flex items-center gap-3 px-4 py-3 hover:bg-secondary/60 text-left group transition-colors">
+            <span className={`w-2 h-2 rounded-full flex-shrink-0 ${d.status === "online" ? "bg-green-500" : "bg-slate-500"}`}/>
+            <div className="flex-1 min-w-0">
+              <p className="text-sm font-medium text-foreground truncate">{d.name}</p>
+              <p className="text-[11px] text-muted-foreground mt-0.5" style={{ fontFamily: "JetBrains Mono,monospace" }}>{d.ip} · {d.vendor}</p>
+            </div>
+            <span className="hidden sm:block text-[11px] px-2 py-0.5 rounded-md font-mono bg-secondary text-muted-foreground flex-shrink-0" style={{ fontFamily: "JetBrains Mono,monospace" }}>{d.protocol}</span>
+            <span className={`text-[11px] px-2 py-0.5 rounded-md border flex-shrink-0 ${sevBadge(d.crit)}`}>{d.crit}</span>
+            <ChevronRight className="w-3.5 h-3.5 text-muted-foreground opacity-0 group-hover:opacity-60 flex-shrink-0 transition-opacity"/>
+          </motion.button>
+        ))}
+      </div>
+    </motion.div>
+  );
+}
+
+function AssetCards() {
+  const open = useContext(RPCtx);
+  return (
+    <motion.div initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} className="mt-4 grid grid-cols-1 sm:grid-cols-2 gap-2">
+      {ASSET_ITEMS.map((a, i) => (
+        <motion.button key={a.name} initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.06*i }}
+          onClick={() => open?.({ type: "asset", data: a })}
+          className="bg-card border border-border rounded-xl p-4 text-left hover:border-primary/40 transition-all space-y-2.5 group">
+          <div className="flex items-start justify-between gap-2">
+            <div className="min-w-0">
+              <p className="text-sm font-semibold text-foreground truncate">{a.name}</p>
+              <p className="text-[11px] text-muted-foreground mt-0.5">{a.vendor} · {a.model}</p>
+            </div>
+            <span className={`text-[11px] px-2 py-0.5 rounded-md border flex-shrink-0 ${sevBadge(a.crit)}`}>{a.crit}</span>
+          </div>
+          <div className="grid grid-cols-2 gap-x-4 gap-y-1.5 text-[11px]">
+            {[["Function", a.fn], ["Role", a.role], ["Firmware", a.fw], ["Segment", a.seg]].map(([k, v]) => (
+              <div key={k}><p className="text-muted-foreground">{k}</p><p className="font-medium mt-0.5 truncate text-foreground">{v}</p></div>
+            ))}
+          </div>
+        </motion.button>
+      ))}
+    </motion.div>
+  );
+}
+
+function ProtocolCards() {
+  const open = useContext(RPCtx);
+  return (
+    <motion.div initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }}
+      className="mt-4 rounded-xl border border-border overflow-hidden bg-card divide-y divide-border">
+      {PROTOCOLS.map((p, i) => (
+        <motion.button key={p.name} initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 0.04*i }}
+          onClick={() => open?.({ type: "protocol", data: p })}
+          className="w-full flex items-center gap-3 px-4 py-3 hover:bg-secondary/60 text-left group transition-colors">
+          <div className={`w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0 ${
+            p.risk === "critical" ? "bg-red-500/12" : p.risk === "high" ? "bg-orange-500/12" : p.risk === "medium" ? "bg-amber-500/12" : "bg-green-500/12"
+          }`}>
+            <Wifi className={`w-3.5 h-3.5 ${riskText(p.risk)}`}/>
+          </div>
+          <div className="flex-1 min-w-0">
+            <div className="flex items-center gap-2">
+              <span className="text-sm font-mono font-semibold text-foreground" style={{ fontFamily: "JetBrains Mono,monospace" }}>{p.name}</span>
+              <span className="text-[11px] text-muted-foreground">:{p.port} · {p.devices} devices</span>
+            </div>
+            <p className="text-[11px] text-muted-foreground mt-0.5 truncate">{p.desc}</p>
+          </div>
+          <div className="flex items-center gap-2 flex-shrink-0">
+            <span className={`text-[11px] px-2 py-0.5 rounded-md border ${sevBadge(p.risk)}`}>{p.risk}</span>
+            <span className={`hidden sm:flex text-[11px] px-2 py-0.5 rounded-md border items-center gap-1 ${
+              p.sec === "tls" ? "bg-green-500/12 text-green-400 border-green-500/25" :
+              p.sec === "none" ? "bg-red-500/12 text-red-400 border-red-500/25" : "bg-amber-500/12 text-amber-400 border-amber-500/25"
+            }`}><Lock className="w-2.5 h-2.5"/>{p.sec === "tls" ? "TLS" : p.sec === "none" ? "None" : "Partial"}</span>
+          </div>
+          <ChevronRight className="w-3.5 h-3.5 text-muted-foreground opacity-0 group-hover:opacity-60 transition-opacity flex-shrink-0"/>
+        </motion.button>
+      ))}
+    </motion.div>
+  );
+}
+
+function VulnCards() {
+  const open = useContext(RPCtx);
+  const summary = [
+    { label: "Critical", count: 3, color: "#EF4444" }, { label: "High",   count: 7,  color: "#F97316" },
+    { label: "Medium",   count: 12, color: "#EAB308" }, { label: "Low",    count: 8,  color: "#3B82F6" },
+  ];
+  return (
+    <motion.div initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} className="mt-4 space-y-3">
+      <div className="grid grid-cols-4 gap-2">
+        {summary.map(s => (
+          <div key={s.label} className="bg-card border border-border rounded-xl p-3 text-center">
+            <p className="text-xl font-bold" style={{ color: s.color, fontFamily: "JetBrains Mono,monospace" }}>{s.count}</p>
+            <p className="text-[11px] text-muted-foreground mt-1">{s.label}</p>
+          </div>
+        ))}
+      </div>
+      <div className="space-y-2">
+        {VULNS.map((v, i) => (
+          <motion.button key={v.cve} initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.06*i }}
+            onClick={() => open?.({ type: "vuln", data: v })}
+            className={`w-full bg-card border rounded-xl p-4 text-left group hover:shadow-sm transition-all space-y-2 ${
+              v.sev === "critical" ? "border-red-500/30 hover:border-red-500/50" :
+              v.sev === "high"     ? "border-orange-500/25 hover:border-orange-500/40" :
+              "border-border hover:border-primary/30"
+            }`}>
+            <div className="flex items-start justify-between gap-2">
+              <div className="flex items-center gap-2 flex-wrap">
+                <span className={`text-[11px] px-2 py-0.5 rounded-md border font-semibold ${sevBadge(v.sev)}`}>{v.sev.toUpperCase()}</span>
+                <span className="text-[11px] font-mono text-muted-foreground" style={{ fontFamily: "JetBrains Mono,monospace" }}>{v.cve}</span>
+                <span className="text-[11px] px-2 py-0.5 rounded-md bg-secondary border border-border font-mono text-muted-foreground" style={{ fontFamily: "JetBrains Mono,monospace" }}>CVSS {v.cvss}</span>
+              </div>
+              <ChevronRight className="w-4 h-4 text-muted-foreground opacity-0 group-hover:opacity-60 flex-shrink-0"/>
+            </div>
+            <p className="text-sm font-semibold text-foreground">{v.title}</p>
+            <p className="text-[12px] text-muted-foreground leading-relaxed line-clamp-2">{v.desc}</p>
+            <div className="flex items-center gap-4 text-[11px] pt-1 border-t border-border">
+              <span className="text-muted-foreground">Device: <span className="font-mono text-foreground" style={{ fontFamily: "JetBrains Mono,monospace" }}>{v.device}</span></span>
+              <span className="text-primary font-mono" style={{ fontFamily: "JetBrains Mono,monospace" }}>Fix: {v.eta}</span>
+            </div>
+          </motion.button>
+        ))}
+      </div>
+    </motion.div>
+  );
+}
+
+function RecommendationCards() {
+  const [exp, setExp] = useState<number | null>(null);
+  return (
+    <motion.div initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} className="mt-4 space-y-2">
+      {RECS.map((r, i) => (
+        <motion.div key={r.p} initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.06*i }}
+          className="bg-card border border-border rounded-xl overflow-hidden">
+          <button onClick={() => setExp(exp === r.p ? null : r.p)}
+            className="w-full flex items-center gap-3 px-4 py-3.5 text-left hover:bg-secondary/50 transition-colors">
+            <span className="w-6 h-6 rounded-full bg-primary text-primary-foreground text-[11px] font-bold flex items-center justify-center flex-shrink-0">{r.p}</span>
+            <div className="flex-1 min-w-0">
+              <p className="text-sm font-semibold text-foreground truncate">{r.title}</p>
+              <div className="flex items-center gap-3 mt-1.5 flex-wrap text-[11px]">
+                <span className="px-2 py-0.5 rounded-md bg-primary/10 text-primary border border-primary/20">{r.cat}</span>
+                <span className="text-muted-foreground flex items-center gap-1"><Clock className="w-3 h-3"/>{r.time}</span>
+                <span className={r.diff === "Easy" ? "text-green-400" : r.diff === "Medium" ? "text-amber-400" : "text-red-400"}>{r.diff}</span>
+                <span className="text-green-400 font-semibold">↓{r.risk}% risk</span>
+              </div>
+            </div>
+            <motion.div animate={{ rotate: exp === r.p ? 90 : 0 }} transition={{ duration: 0.2 }}>
+              <ChevronRight className="w-4 h-4 text-muted-foreground flex-shrink-0"/>
+            </motion.div>
+          </button>
+          <AnimatePresence>
+            {exp === r.p && (
+              <motion.div initial={{ height: 0 }} animate={{ height: "auto" }} exit={{ height: 0 }} className="overflow-hidden">
+                <div className="px-4 pb-4 pt-3 border-t border-border space-y-3">
+                  <p className="text-[12px] text-muted-foreground leading-relaxed">{r.impact}</p>
+                  <div className="space-y-2">
+                    {r.steps.map((s, j) => (
+                      <div key={j} className="flex items-start gap-2.5">
+                        <span className="w-5 h-5 rounded-full bg-primary/15 text-primary text-[10px] font-bold flex items-center justify-center flex-shrink-0 mt-0.5">{j+1}</span>
+                        <span className="text-[12px] text-muted-foreground leading-relaxed">{s}</span>
+                      </div>
+                    ))}
+                  </div>
+                  <div className="flex gap-2 pt-1">
+                    <button className="flex items-center gap-1.5 text-[12px] px-3.5 py-2 rounded-lg bg-primary text-primary-foreground hover:opacity-90 font-medium"><ArrowRight className="w-3.5 h-3.5"/>Apply</button>
+                    <button className="flex items-center gap-1.5 text-[12px] px-3.5 py-2 rounded-lg border border-border hover:bg-secondary transition-colors text-muted-foreground"><Award className="w-3.5 h-3.5"/>Assign</button>
+                    <button className="flex items-center gap-1.5 text-[12px] px-3.5 py-2 rounded-lg border border-border hover:bg-secondary transition-colors text-muted-foreground"><Download className="w-3.5 h-3.5"/>Export</button>
+                  </div>
+                </div>
+              </motion.div>
+            )}
+          </AnimatePresence>
+        </motion.div>
+      ))}
+    </motion.div>
+  );
+}
+
+// ─── Right Detail Panel ───────────────────────────────────────────────────────
+
+function DetailRow({ label, value, mono = false }: { label: string; value: string; mono?: boolean }) {
+  return (
+    <div className="flex items-start justify-between gap-3 py-2.5 border-b border-border last:border-0">
+      <span className="text-[11px] text-muted-foreground uppercase tracking-wide flex-shrink-0">{label}</span>
+      <span className={`text-[12px] font-medium text-right text-foreground ${mono ? "font-mono" : ""}`}
+        style={mono ? { fontFamily: "JetBrains Mono,monospace" } : {}}>{value}</span>
+    </div>
+  );
+}
+
+function RightPanel({ item, onClose }: { item: RightPanelItem; onClose: () => void }) {
+  const d = item.data;
+  return (
+    <motion.div initial={{ width: 0, opacity: 0 }} animate={{ width: 300, opacity: 1 }} exit={{ width: 0, opacity: 0 }}
+      transition={{ type: "spring", damping: 30, stiffness: 290 }}
+      className="hidden xl:flex flex-col border-l border-border bg-card overflow-hidden flex-shrink-0"
+      style={{ minWidth: 0 }}>
+      <div style={{ minWidth: 300 }} className="flex flex-col h-full">
+        <div className="h-14 flex items-center justify-between px-4 border-b border-border flex-shrink-0">
+          <div className="flex items-center gap-2.5">
+            <img src={vajraLogo} alt="Vajra OT" className="w-5 h-5 rounded object-cover flex-shrink-0"/>
+            <span className="text-sm font-semibold capitalize">{item.type} Detail</span>
+          </div>
+          <button onClick={onClose} className="p-1.5 rounded-lg hover:bg-secondary text-muted-foreground transition-colors"><X className="w-4 h-4"/></button>
+        </div>
+        <div className="flex-1 overflow-y-auto p-4 space-y-4">
+          {item.type === "device" && <>
+            <div className="flex items-start justify-between gap-2">
+              <div><p className="text-base font-bold text-foreground">{d.name}</p><p className="text-[12px] text-muted-foreground mt-1 font-mono" style={{ fontFamily: "JetBrains Mono,monospace" }}>{d.ip}</p></div>
+              <span className={`text-[11px] px-2 py-0.5 rounded-md border ${sevBadge(d.crit)}`}>{d.crit}</span>
+            </div>
+            <div className="bg-background rounded-xl border border-border px-4 divide-y divide-border">
+              {[["Vendor",d.vendor,false],["Model",d.model,true],["Firmware",d.firmware,true],["Protocol",d.protocol,true],["Zone",d.zone,true],["Ports",d.ports,true],["Last Seen",d.lastSeen,false]].map(([k,v,m]) =>
+                <DetailRow key={k as string} label={k as string} value={v as string} mono={m as boolean}/>
+              )}
+              <div className="flex items-center justify-between py-2.5">
+                <span className="text-[11px] text-muted-foreground uppercase tracking-wide">Status</span>
+                <span className={`flex items-center gap-1.5 text-[12px] font-medium ${d.status === "online" ? "text-green-400" : "text-slate-400"}`}>
+                  <span className={`w-1.5 h-1.5 rounded-full ${d.status === "online" ? "bg-green-500" : "bg-slate-400"}`}/>{d.status}
+                </span>
+              </div>
+            </div>
+            <div className="flex gap-2">
+              <button className="flex-1 flex items-center justify-center gap-1.5 text-[12px] px-3 py-2 rounded-lg bg-primary text-primary-foreground hover:opacity-90 font-medium"><Eye className="w-3.5 h-3.5"/>Deep Scan</button>
+              <button className="flex items-center text-[12px] px-3 py-2 rounded-lg border border-border hover:bg-secondary text-muted-foreground transition-colors"><Download className="w-3.5 h-3.5"/></button>
+            </div>
+          </>}
+          {item.type === "vuln" && <>
+            <div>
+              <div className="flex flex-wrap gap-2 mb-3">
+                <span className={`text-[11px] px-2 py-0.5 rounded-md border font-semibold ${sevBadge(d.sev)}`}>{d.sev?.toUpperCase()}</span>
+                <span className="text-[11px] font-mono text-muted-foreground" style={{ fontFamily: "JetBrains Mono,monospace" }}>{d.cve}</span>
+                <span className="text-[11px] px-2 py-0.5 rounded-md bg-secondary border border-border font-mono text-muted-foreground" style={{ fontFamily: "JetBrains Mono,monospace" }}>CVSS {d.cvss}</span>
+              </div>
+              <p className="text-sm font-bold text-foreground leading-snug">{d.title}</p>
+            </div>
+            <p className="text-[12px] text-muted-foreground leading-relaxed">{d.desc}</p>
+            <div className="bg-background rounded-xl border border-border px-4 divide-y divide-border">
+              <DetailRow label="Affected" value={d.device}/><DetailRow label="Est. Fix" value={d.eta} mono/>
+            </div>
+            <div><p className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider mb-1.5">Evidence</p>
+              <div className="bg-background border border-border rounded-lg px-3 py-2.5 text-[11px] font-mono text-primary/80 leading-relaxed" style={{ fontFamily: "JetBrains Mono,monospace" }}>{d.evidence}</div></div>
+            <div><p className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider mb-1.5">Mitigation</p>
+              <div className="bg-amber-500/5 border border-amber-500/20 rounded-lg px-3 py-2.5 text-[12px] text-foreground leading-relaxed">{d.mit}</div></div>
+            <div className="flex gap-2">
+              <button className="flex-1 flex items-center justify-center gap-1.5 text-[12px] px-3 py-2 rounded-lg bg-primary text-primary-foreground hover:opacity-90 font-medium"><ArrowRight className="w-3.5 h-3.5"/>Remediate</button>
+              <button className="flex items-center text-[12px] px-3 py-2 rounded-lg border border-border hover:bg-secondary text-muted-foreground transition-colors"><ExternalLink className="w-3.5 h-3.5"/></button>
+            </div>
+          </>}
+          {(item.type === "asset" || item.type === "protocol") && (
+            <p className="text-sm text-muted-foreground pt-2">Select a row in the chat to inspect its full detail.</p>
+          )}
+        </div>
+      </div>
+    </motion.div>
+  );
+}
+
+// ─── Message Bubble ───────────────────────────────────────────────────────────
+
+function MessageBubble({ msg }: { msg: Message }) {
+  const { shown, done } = useStreamText(msg.content, msg.isNew === true);
+  const [copied, setCopied] = useState(false);
+  function copy() { navigator.clipboard.writeText(msg.content); setCopied(true); setTimeout(() => setCopied(false), 2000); }
+
+  /* User — right-aligned rounded pill */
+  if (msg.role === "user") {
+    return (
+      <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.22 }} className="flex justify-end">
+        <div className="max-w-[72%] sm:max-w-[60%] bg-secondary text-foreground rounded-3xl rounded-tr-lg px-5 py-3 text-sm leading-relaxed shadow-sm">
+          {msg.content}
+        </div>
+      </motion.div>
+    );
+  }
+
+  /* AI — no bubble, avatar + streaming text */
+  return (
+    <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.22 }} className="flex gap-4 group">
+      <div className="w-8 h-8 rounded-xl overflow-hidden flex-shrink-0 mt-0.5 shadow-sm"
+        style={{ border: "1px solid rgba(212,160,23,0.35)" }}>
+        <img src={vajraLogo} alt="Vajra OT" className="w-full h-full object-cover"/>
+      </div>
+      <div className="flex-1 min-w-0 pt-0.5">
+        <div className="flex items-center gap-2 mb-2">
+          <span className="text-xs font-semibold text-amber-400">Vajra OT</span>
+          <span className="text-[11px] text-muted-foreground">{msg.timestamp.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</span>
+        </div>
+        <RenderText text={shown} cursor={!done}/>
+        <AnimatePresence>
+          {done && msg.responseType && (
+            <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.3 }}>
+              {msg.responseType === "discovery"       && <DiscoveryCards/>}
+              {msg.responseType === "assets"          && <AssetCards/>}
+              {msg.responseType === "protocols"       && <ProtocolCards/>}
+              {msg.responseType === "vulnerabilities" && <VulnCards/>}
+              {msg.responseType === "recommendations" && <RecommendationCards/>}
+            </motion.div>
+          )}
+        </AnimatePresence>
+        {!done && msg.responseType && <SkeletonCards type={msg.responseType}/>}
+        <div className="flex items-center gap-1 mt-3 opacity-0 group-hover:opacity-100 transition-opacity">
+          <button onClick={copy} className="flex items-center gap-1.5 text-[11px] text-muted-foreground hover:text-foreground px-2 py-1 rounded-md hover:bg-secondary transition-colors">
+            {copied ? <Check className="w-3 h-3"/> : <Copy className="w-3 h-3"/>}{copied ? "Copied" : "Copy"}
+          </button>
+          <button className="flex items-center gap-1.5 text-[11px] text-muted-foreground hover:text-foreground px-2 py-1 rounded-md hover:bg-secondary transition-colors"><RefreshCw className="w-3 h-3"/>Regenerate</button>
+          <button className="p-1 rounded-md hover:bg-secondary text-muted-foreground hover:text-green-400 transition-colors"><ThumbsUp className="w-3.5 h-3.5"/></button>
+          <button className="p-1 rounded-md hover:bg-secondary text-muted-foreground hover:text-red-400 transition-colors"><ThumbsDown className="w-3.5 h-3.5"/></button>
+        </div>
+      </div>
+    </motion.div>
+  );
+}
+
+function TypingBubble() {
+  return (
+    <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} className="flex gap-4">
+      <div className="w-8 h-8 rounded-xl overflow-hidden flex-shrink-0"
+        style={{ border: "1px solid rgba(212,160,23,0.35)" }}>
+        <img src={vajraLogo} alt="Vajra OT" className="w-full h-full object-cover"/>
+      </div>
+      <div className="flex items-center gap-1.5 py-3 px-1">
+        {[0, 1, 2].map(i => (
+          <motion.span key={i} className="w-2 h-2 rounded-full" style={{ background: "rgba(212,160,23,0.6)" }}
+            animate={{ scale: [1, 1.45, 1], opacity: [0.4, 1, 0.4] }}
+            transition={{ duration: 0.8, repeat: Infinity, delay: i * 0.18 }}/>
+        ))}
+      </div>
+    </motion.div>
+  );
+}
+
+// ─── Background Watermark Animation ──────────────────────────────────────────
+
+function BackgroundWatermark({ isDark }: { isDark: boolean }) {
+  const rgb = isDark ? "59,130,246" : "37,99,235";
+  const hexOpacity   = isDark ? 0.04  : 0.06;
+  const logoOpacity  = isDark ? 0.022 : 0.035;
+  const textOpacity  = isDark ? 0.025 : 0.04;
+  const scanOpacity  = isDark ? 0.28  : 0.2;
+
+  // random-ish node positions for pulsing dots
+  const nodes = [
+    { cx: "12%", cy: "18%" }, { cx: "34%", cy: "8%"  }, { cx: "67%", cy: "15%" },
+    { cx: "88%", cy: "28%" }, { cx: "78%", cy: "72%" }, { cx: "55%", cy: "82%" },
+    { cx: "22%", cy: "78%" }, { cx: "8%",  cy: "55%" }, { cx: "92%", cy: "50%" },
+    { cx: "45%", cy: "45%" },
+  ];
+
+  return (
+    <div className="absolute inset-0 pointer-events-none overflow-hidden" style={{ zIndex: 0 }}>
+
+      {/* ── 1. Hex grid ── */}
+      <svg className="absolute inset-0 w-full h-full" style={{ opacity: hexOpacity }}>
+        <defs>
+          <pattern id="vajra-hex-bg" width="58" height="50" patternUnits="userSpaceOnUse">
+            <polygon
+              points="29,2 56,15 56,35 29,48 2,35 2,15"
+              stroke={`rgb(${rgb})`} strokeWidth="0.65" fill="none"
+            />
+          </pattern>
+        </defs>
+        <rect width="100%" height="100%" fill="url(#vajra-hex-bg)" />
+      </svg>
+
+      {/* ── 2. Pulsing nodes at hex intersections ── */}
+      <svg className="absolute inset-0 w-full h-full" style={{ opacity: isDark ? 0.18 : 0.12 }}>
+        {nodes.map((n, i) => (
+          <motion.circle key={i} cx={n.cx} cy={n.cy} r={2.5}
+            fill={`rgb(${rgb})`}
+            animate={{ r: [2.5, 5, 2.5], opacity: [0.5, 1, 0.5] }}
+            transition={{ duration: 2.5 + i * 0.4, repeat: Infinity, delay: i * 0.35, ease: "easeInOut" }}
+          />
+        ))}
+      </svg>
+
+      {/* ── 3. Large centred ghost logo ── */}
+      <div className="absolute inset-0 flex items-center justify-center">
+        <motion.img
+          src={vajraLogo} alt=""
+          className="object-contain rounded-3xl select-none pointer-events-none"
+          style={{ width: 320, height: 320 }}
+          animate={{ opacity: [logoOpacity * 0.7, logoOpacity * 1.6, logoOpacity * 0.7], scale: [1, 1.018, 1] }}
+          transition={{ duration: 8, repeat: Infinity, ease: "easeInOut" }}
+        />
+      </div>
+
+      {/* ── 4. Slow horizontal scanning line ── */}
+      <motion.div
+        className="absolute left-0 right-0"
+        style={{
+          height: "1px",
+          background: `linear-gradient(90deg, transparent 0%, rgba(${rgb},${scanOpacity}) 35%, rgba(${rgb},${scanOpacity}) 65%, transparent 100%)`,
+        }}
+        animate={{ top: ["-2px", "calc(100% + 2px)"] }}
+        transition={{ duration: 14, repeat: Infinity, ease: "linear", repeatDelay: 5 }}
+      />
+
+      {/* ── 5. Ghost logo — bottom-right corner ── */}
+      <div className="absolute bottom-6 right-8 select-none pointer-events-none">
+        <img src={vajraLogo} alt="" className="w-24 h-24 object-contain rounded-xl"
+          style={{ opacity: textOpacity * 2 }}/>
+      </div>
+
+      {/* ── 6. Top-left corner bracket decoration ── */}
+      <svg className="absolute top-4 left-4" width="48" height="48"
+        style={{ opacity: isDark ? 0.07 : 0.09 }}>
+        <path d={`M2 24 L2 2 L24 2`} stroke={`rgb(${rgb})`} strokeWidth="1.5" fill="none" strokeLinecap="round"/>
+      </svg>
+      <svg className="absolute bottom-4 right-[calc(3.8rem*5+2rem+2rem)] translate-x-0" width="48" height="48"
+        style={{ opacity: isDark ? 0.07 : 0.09 }}>
+        <path d={`M46 24 L46 46 L24 46`} stroke={`rgb(${rgb})`} strokeWidth="1.5" fill="none" strokeLinecap="round"/>
+      </svg>
+    </div>
+  );
+}
+
+// ─── Sidebar — full ChatGPT-style with all sections ──────────────────────────
+
+function SectionLabel({ children }: { children: React.ReactNode }) {
+  return (
+    <p className="text-[10px] font-bold tracking-[0.12em] text-muted-foreground/50 uppercase px-2 mb-1.5 mt-0.5">
+      {children}
+    </p>
+  );
+}
+
+function Sidebar({
+  isDark, onToggleTheme, currentPage, onNavigate,
+  activeConvId, onSelectConv, onNewChat, onMobileClose,
+}: {
+  isDark: boolean;
+  onToggleTheme: () => void;
+  currentPage: Page;
+  onNavigate: (p: Page) => void;
+  activeConvId: string | null;
+  onSelectConv: (id: string) => void;
+  onNewChat: () => void;
+  onMobileClose?: () => void;
+}) {
+  const [searchQuery, setSearchQuery] = useState("");
+
+  const pinned = CONVERSATIONS.filter(c => c.pinned);
+  const recent = CONVERSATIONS.filter(c => !c.pinned).filter(c =>
+    !searchQuery || c.title.toLowerCase().includes(searchQuery.toLowerCase())
+  );
+  const filteredPinned = pinned.filter(c =>
+    !searchQuery || c.title.toLowerCase().includes(searchQuery.toLowerCase())
+  );
+
+  return (
+    <div className="flex flex-col h-full" style={{ background: "var(--sidebar)" }}>
+
+      {/* ── Logo + header actions ── */}
+      <div className="h-14 flex items-center gap-2.5 px-3 border-b flex-shrink-0" style={{ borderColor: "var(--sidebar-border)" }}>
+        <div className="w-8 h-8 rounded-lg overflow-hidden flex-shrink-0"
+          style={{ border: "1px solid rgba(212,160,23,0.4)" }}>
+          <img src={vajraLogo} alt="Vajra OT" className="w-full h-full object-cover"/>
+        </div>
+        <span className="text-sm font-bold tracking-wide text-foreground flex-1 min-w-0 truncate">Vajra OT</span>
+        {/* New chat icon button in header */}
+        <button onClick={onNewChat}
+          title="New chat"
+          className="p-1.5 rounded-lg hover:bg-secondary/70 text-muted-foreground hover:text-foreground transition-colors flex-shrink-0">
+          <Edit2 className="w-4 h-4"/>
+        </button>
+        {onMobileClose && (
+          <button onClick={onMobileClose} className="p-1.5 rounded-lg hover:bg-secondary/60 text-muted-foreground transition-colors flex-shrink-0">
+            <X className="w-4 h-4"/>
+          </button>
+        )}
+      </div>
+
+      {/* ── Scrollable content ── */}
+      <div className="flex-1 overflow-y-auto px-2 py-3 space-y-5">
+
+        {/* New Chat + Search */}
+        <div className="space-y-1.5">
+          <button onClick={onNewChat}
+            className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-sm font-semibold bg-primary text-primary-foreground hover:opacity-90 transition-opacity shadow-sm">
+            <Plus className="w-4 h-4 flex-shrink-0"/>New Chat
+          </button>
+          {/* Search box */}
+          <div className="relative">
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-muted-foreground pointer-events-none"/>
+            <input
+              value={searchQuery}
+              onChange={e => setSearchQuery(e.target.value)}
+              placeholder="Search chats…"
+              className="w-full pl-8 pr-3 py-2 text-sm bg-secondary/60 border border-border rounded-lg outline-none placeholder:text-muted-foreground focus:border-primary/40 transition-colors"
+            />
+          </div>
+        </div>
+
+        {/* ── OT Assessment Suite ── */}
+        <div>
+          <SectionLabel>OT Assessment Suite</SectionLabel>
+          <div className="space-y-0.5">
+            {NAV_ITEMS.map(item => {
+              const active = currentPage === item.page;
+              const Icon   = item.icon;
+              return (
+                <button key={item.id}
+                  onClick={() => { onNavigate(item.page); onMobileClose?.(); }}
+                  className="w-full flex items-center gap-2.5 py-2 rounded-lg text-sm transition-all"
+                  style={active ? {
+                    background:   "rgba(59,130,246,0.13)",
+                    borderLeft:   "2px solid #3B82F6",
+                    paddingLeft:  "10px",
+                    paddingRight: "12px",
+                  } : { paddingLeft: "12px", paddingRight: "12px" }}>
+                  <Icon className={`w-4 h-4 flex-shrink-0 ${active ? "text-blue-400" : "text-muted-foreground"}`}/>
+                  <span className={`truncate ${active ? "font-semibold text-foreground" : "text-muted-foreground hover:text-foreground"} transition-colors`}>
+                    {item.label}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* ── Pinned chats ── */}
+        {filteredPinned.length > 0 && (
+          <div>
+            <SectionLabel><Pin className="w-3 h-3 inline-block mr-1 mb-0.5"/>Pinned</SectionLabel>
+            <div className="space-y-0.5">
+              {filteredPinned.map(c => (
+                <button key={c.id}
+                  onClick={() => { onSelectConv(c.id); onNavigate("chat"); onMobileClose?.(); }}
+                  className={`w-full flex items-start gap-2.5 px-3 py-2 rounded-lg text-sm transition-colors group ${
+                    activeConvId === c.id ? "bg-primary/13 text-foreground" : "hover:bg-secondary/60 text-muted-foreground hover:text-foreground"
+                  }`}>
+                  <MessageSquare className="w-3.5 h-3.5 flex-shrink-0 mt-0.5 opacity-60"/>
+                  <span className="flex-1 min-w-0 text-left">
+                    <span className="block truncate text-[13px] font-medium text-foreground">{c.title}</span>
+                    <span className="text-[11px] text-muted-foreground">{c.time}</span>
+                  </span>
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* ── Recent chats ── */}
+        {recent.length > 0 && (
+          <div>
+            <SectionLabel>Recent</SectionLabel>
+            <div className="space-y-0.5">
+              {recent.map(c => (
+                <button key={c.id}
+                  onClick={() => { onSelectConv(c.id); onNavigate("chat"); onMobileClose?.(); }}
+                  className={`w-full flex items-start gap-2.5 px-3 py-2 rounded-lg text-sm transition-colors group ${
+                    activeConvId === c.id ? "bg-primary/13 text-foreground" : "hover:bg-secondary/60 text-muted-foreground hover:text-foreground"
+                  }`}>
+                  <MessageSquare className="w-3.5 h-3.5 flex-shrink-0 mt-0.5 opacity-40"/>
+                  <span className="flex-1 min-w-0 text-left">
+                    <span className="block truncate text-[13px] text-foreground/80 group-hover:text-foreground">{c.title}</span>
+                    <span className="text-[11px] text-muted-foreground">{c.time}</span>
+                  </span>
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* ── Target Environment ── */}
+        <div>
+          <SectionLabel>Target Environment</SectionLabel>
+          <div className="px-2 space-y-2.5">
+            <p className="text-[13px] font-medium text-foreground">{TARGET_ENV.name}</p>
+            <div className="space-y-1.5">
+              {TARGET_ENV.fields.map(f => (
+                <div key={f.key} className="flex items-center justify-between">
+                  <span className="text-[12px] text-muted-foreground">{f.key}:</span>
+                  <span className="text-[12px] font-mono text-foreground/75" style={{ fontFamily: "JetBrains Mono,monospace" }}>{f.value}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+
+      </div>
+
+      {/* ── Footer ── */}
+      <div className="border-t px-3 py-2.5 space-y-0.5 flex-shrink-0" style={{ borderColor: "var(--sidebar-border)" }}>
+        <button onClick={onToggleTheme}
+          className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm hover:bg-secondary/60 text-muted-foreground hover:text-foreground transition-colors">
+          {isDark ? <Sun className="w-4 h-4"/> : <Moon className="w-4 h-4"/>}
+          <span>{isDark ? "Light Mode" : "Dark Mode"}</span>
+        </button>
+        <button className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm hover:bg-secondary/60 text-muted-foreground hover:text-foreground transition-colors">
+          <Settings className="w-4 h-4"/>Settings
+        </button>
+        <button className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm hover:bg-secondary/60 text-muted-foreground hover:text-foreground transition-colors">
+          <HelpCircle className="w-4 h-4"/>Help & Support
+        </button>
+      </div>
+    </div>
+  );
+}
+
+// ─── Welcome / Empty Chat State ───────────────────────────────────────────────
+
+function WelcomeState({ onSend }: { onSend: (q: string, t: ResponseType) => void }) {
+  return (
+    <div className="flex-1 flex flex-col items-center justify-center px-6 py-10 overflow-y-auto">
+      <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.45 }}
+        className="w-full max-w-xl flex flex-col items-center text-center gap-7">
+
+        {/* Actual Vajra OT logo */}
+        <motion.div animate={{ scale: [1, 1.04, 1] }} transition={{ duration: 3.5, repeat: Infinity, ease: "easeInOut" }}
+          className="w-32 h-32 rounded-2xl overflow-hidden"
+          style={{ border: "2px solid rgba(212,160,23,0.45)", boxShadow: "0 0 60px rgba(212,160,23,0.25)" }}>
+          <img src={vajraLogo} alt="Vajra OT" className="w-full h-full object-cover"/>
+        </motion.div>
+
+        {/* Titles */}
+        <div className="space-y-3">
+          <h1 className="text-2xl font-bold text-foreground tracking-tight">Vajra OT Security Analyst</h1>
+          <p className="text-base text-muted-foreground leading-relaxed max-w-md">
+            Industrial Control Systems (ICS/SCADA) threat assessment and vulnerability analysis platform.
+          </p>
+          <p className="text-sm text-muted-foreground/70 leading-relaxed max-w-md">
+            Specialized in OT protocol reconnaissance, asset profiling, risk prioritization, and operational-safety-aware remediation planning.
+          </p>
+        </div>
+
+        {/* Capability card — dark card with checkmarks like reference */}
+        <div className="w-full rounded-xl border border-border bg-card px-5 py-4 flex flex-wrap items-center justify-center gap-x-5 gap-y-2.5">
+          {["Passive & authorized active reconnaissance", "Zero-impact protocol analysis", "Risk-ranked remediation"].map(cap => (
+            <span key={cap} className="flex items-center gap-1.5 text-sm text-muted-foreground">
+              <Check className="w-3.5 h-3.5 text-green-400 flex-shrink-0"/>{cap}
+            </span>
+          ))}
+        </div>
+
+        {/* Suggestion chips */}
+        <div className="flex flex-wrap justify-center gap-2.5 w-full">
+          {SUGGESTION_PROMPTS.map(({ icon: Icon, label, type, query }) => (
+            <motion.button key={label} whileHover={{ scale: 1.03 }} whileTap={{ scale: 0.97 }}
+              onClick={() => onSend(query, type)}
+              className="flex items-center gap-2 px-4 py-2.5 rounded-full text-sm font-medium border border-border bg-card hover:border-primary/50 hover:bg-primary/5 transition-all text-foreground/80 hover:text-foreground">
+              <Icon className="w-3.5 h-3.5 text-primary flex-shrink-0"/>{label}
+            </motion.button>
+          ))}
+        </div>
+      </motion.div>
+    </div>
+  );
+}
+
+// ─── Asset Topology Page ──────────────────────────────────────────────────────
+
+function TopologyPage() {
+  const zones = [
+    { zone: "OT-ZONE-A", label: "Field Control Zone",  color: "#EF4444", devices: ["SIMATIC S7-1500 PLC","ControlLogix 5580","SEL 751 Feeder Relay"] },
+    { zone: "OT-ZONE-B", label: "Supervision Zone",    color: "#F97316", devices: ["SIMATIC HMI KTP900"]                                             },
+    { zone: "OT-ZONE-C", label: "Process Zone",        color: "#EAB308", devices: ["DeltaV DCS Controller"]                                          },
+    { zone: "DMZ",        label: "Demilitarised Zone",  color: "#3B82F6", devices: ["PI Data Historian"]                                              },
+  ];
+  return (
+    <div className="flex-1 overflow-y-auto p-6">
+      <div className="max-w-4xl mx-auto space-y-5">
+        <div>
+          <h2 className="text-lg font-bold text-foreground">Asset Topology</h2>
+          <p className="text-sm text-muted-foreground mt-1">Network zone map · ICS Test Environment · {DISCOVERY_DEVICES.length} devices across {zones.length} zones</p>
+        </div>
+        {/* Summary stats */}
+        <div className="grid grid-cols-4 gap-3">
+          {[{l:"Total Devices",n:47,c:"#3B82F6"},{l:"Online",n:45,c:"#10B981"},{l:"Offline",n:2,c:"#EF4444"},{l:"Zones",n:4,c:"#8B5CF6"}].map(s => (
+            <div key={s.l} className="bg-card border border-border rounded-xl p-4 text-center">
+              <p className="text-2xl font-bold" style={{ color: s.c, fontFamily: "JetBrains Mono,monospace" }}>{s.n}</p>
+              <p className="text-[11px] text-muted-foreground mt-1">{s.l}</p>
+            </div>
+          ))}
+        </div>
+        {/* Zone cards */}
+        {zones.map((z, i) => (
+          <motion.div key={z.zone} initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.07 }}
+            className="bg-card border border-border rounded-xl p-5 space-y-3">
+            <div className="flex items-center gap-3">
+              <span className="w-3 h-3 rounded-full flex-shrink-0" style={{ background: z.color }}/>
+              <div className="flex-1 min-w-0">
+                <p className="text-sm font-bold font-mono text-foreground" style={{ fontFamily: "JetBrains Mono,monospace" }}>{z.zone}</p>
+                <p className="text-[12px] text-muted-foreground">{z.label}</p>
+              </div>
+              <span className="text-[11px] px-2.5 py-1 rounded-lg bg-secondary text-muted-foreground border border-border">{z.devices.length} device{z.devices.length !== 1 ? "s" : ""}</span>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {z.devices.map(d => (
+                <span key={d} className="text-[12px] px-3 py-1.5 rounded-lg bg-background border border-border text-foreground/80">{d}</span>
+              ))}
+            </div>
+          </motion.div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+// ─── Vulnerability Database Page ──────────────────────────────────────────────
+
+function VulnDbPage() {
+  return (
+    <div className="flex-1 overflow-y-auto p-6">
+      <div className="max-w-4xl mx-auto space-y-5">
+        <div className="flex items-start justify-between">
+          <div>
+            <h2 className="text-lg font-bold text-foreground">Vulnerability Database</h2>
+            <p className="text-sm text-muted-foreground mt-1">30 findings · ICS Test Environment · Last scan: 14 min ago</p>
+          </div>
+        </div>
+        <div className="grid grid-cols-4 gap-3">
+          {[{l:"Critical",n:3,c:"#EF4444"},{l:"High",n:7,c:"#F97316"},{l:"Medium",n:12,c:"#EAB308"},{l:"Low",n:8,c:"#3B82F6"}].map(s => (
+            <div key={s.l} className="bg-card border border-border rounded-xl p-4 text-center">
+              <p className="text-2xl font-bold" style={{ color: s.c, fontFamily: "JetBrains Mono,monospace" }}>{s.n}</p>
+              <p className="text-[11px] text-muted-foreground mt-1">{s.l}</p>
+            </div>
+          ))}
+        </div>
+        <div className="space-y-2">
+          {VULNS.map((v, i) => (
+            <motion.div key={v.cve} initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.06 }}
+              className={`bg-card border rounded-xl p-4 space-y-2 ${v.sev === "critical" ? "border-red-500/30" : v.sev === "high" ? "border-orange-500/25" : "border-border"}`}>
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span className={`text-[11px] px-2 py-0.5 rounded-md border font-semibold ${sevBadge(v.sev)}`}>{v.sev.toUpperCase()}</span>
+                  <span className="text-[11px] font-mono text-muted-foreground" style={{ fontFamily: "JetBrains Mono,monospace" }}>{v.cve}</span>
+                  <span className="text-[11px] px-2 py-0.5 rounded-md bg-secondary border border-border font-mono text-muted-foreground" style={{ fontFamily: "JetBrains Mono,monospace" }}>CVSS {v.cvss}</span>
+                </div>
+                <span className="text-[11px] font-mono text-primary flex-shrink-0" style={{ fontFamily: "JetBrains Mono,monospace" }}>Fix: {v.eta}</span>
+              </div>
+              <p className="text-sm font-semibold text-foreground">{v.title}</p>
+              <p className="text-[12px] text-muted-foreground leading-relaxed">{v.desc}</p>
+              <p className="text-[11px] text-muted-foreground pt-1 border-t border-border">
+                Device: <span className="font-mono text-foreground" style={{ fontFamily: "JetBrains Mono,monospace" }}>{v.device}</span>
+              </p>
+            </motion.div>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ─── Chat Area ────────────────────────────────────────────────────────────────
+
+function ChatArea({ messages, isTyping, onSend }: { messages: Message[]; isTyping: boolean; onSend: (q: string) => void }) {
+  const [input, setInput] = useState("");
+  const bottomRef = useRef<HTMLDivElement>(null);
+  const taRef     = useRef<HTMLTextAreaElement>(null);
+
+  useEffect(() => { bottomRef.current?.scrollIntoView({ behavior: "smooth" }); }, [messages, isTyping]);
+
+  function send() {
+    const q = input.trim(); if (!q) return;
+    setInput("");
+    if (taRef.current) taRef.current.style.height = "24px";
+    onSend(q);
+  }
+
+  return (
+    <div className="flex-1 flex flex-col overflow-hidden">
+      {messages.length === 0 ? (
+        <WelcomeState onSend={(q, t) => onSend(q)}/>
+      ) : (
+        <div className="flex-1 overflow-y-auto">
+          <div className="max-w-3xl mx-auto px-4 py-8 space-y-8">
+            {messages.map(m => <MessageBubble key={m.id} msg={m}/>)}
+            <AnimatePresence>{isTyping && <TypingBubble/>}</AnimatePresence>
+            <div ref={bottomRef}/>
+          </div>
+        </div>
+      )}
+
+      {/* Input bar */}
+      <div className="flex-shrink-0 px-4 pb-4 pt-3 bg-background border-t border-border">
+        <div className="max-w-3xl mx-auto">
+          <div className="flex items-end gap-3 bg-card border border-border rounded-xl px-4 py-3 focus-within:border-primary/40 transition-colors shadow-sm">
+            <div className="w-6 h-6 rounded-md overflow-hidden flex-shrink-0 mb-0.5"
+              style={{ border: "1px solid rgba(212,160,23,0.3)" }}>
+              <img src={vajraLogo} alt="Vajra OT" className="w-full h-full object-cover"/>
+            </div>
+            <textarea ref={taRef} value={input}
+              onChange={e => { setInput(e.target.value); e.target.style.height = "24px"; e.target.style.height = Math.min(e.target.scrollHeight, 120) + "px"; }}
+              onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); } }}
+              placeholder="Describe assessment objective (e.g., 'scan OT network', 'assess vulnerabilities')"
+              className="flex-1 bg-transparent text-sm resize-none outline-none placeholder:text-muted-foreground leading-6"
+              style={{ height: "24px", minHeight: "24px" }}/>
+            <motion.button onClick={send} disabled={!input.trim()} whileTap={{ scale: 0.9 }}
+              className="w-8 h-8 rounded-lg flex items-center justify-center hover:opacity-90 disabled:opacity-30 disabled:cursor-not-allowed transition-opacity flex-shrink-0"
+              style={{ background: "rgba(59,130,246,0.2)", border: "1px solid rgba(59,130,246,0.3)" }}>
+              <Send className="w-3.5 h-3.5 text-blue-400"/>
+            </motion.button>
+          </div>
+          <p className="text-center text-[11px] text-muted-foreground/50 mt-2">
+            Press Enter to send, Shift+Enter for newline
+          </p>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ─── App Root ─────────────────────────────────────────────────────────────────
+
+export default function App() {
+  const [loading,       setLoading]       = useState(true);
+  const [isDark,        setIsDark]        = useState(true);
+  const [sidebarOpen,   setSidebarOpen]   = useState(true);
+  const [mobileSidebar, setMobileSidebar] = useState(false);
+  const [currentPage,   setCurrentPage]   = useState<Page>("chat");
+  const [messages,      setMessages]      = useState<Message[]>([]);
+  const [isTyping,      setIsTyping]      = useState(false);
+  const [apiOnline,     setApiOnline]     = useState(false);
+  const [rightPanel,    setRightPanel]    = useState<RightPanelItem | null>(null);
+  const [activeConvId,  setActiveConvId]  = useState<string | null>(null);
+
+  const send = useCallback((query: string, type?: ResponseType) => {
+    const t = type ?? detectIntent(query);
+    setMessages(p => [...p, { id: Date.now().toString(), role: "user", content: query, timestamp: new Date() }]);
+    setCurrentPage("chat");
+    setIsTyping(true);
+    setTimeout(() => {
+      setMessages(p => [...p, {
+        id: (Date.now() + 1).toString(), role: "assistant",
+        content: RESPONSE_TEXT[t],
+        responseType: t === "text" ? undefined : t,
+        timestamp: new Date(),
+        isNew: true,
+      }]);
+      setIsTyping(false);
+    }, 900 + Math.random() * 400);
+  }, []);
+
+  function newChat() {
+    setMessages([]);
+    setActiveConvId(null);
+    setCurrentPage("chat");
+    setMobileSidebar(false);
+    setRightPanel(null);
+  }
+
+  const sbProps = {
+    isDark,
+    onToggleTheme: () => setIsDark(d => !d),
+    currentPage,
+    onNavigate: (p: Page) => setCurrentPage(p),
+    activeConvId,
+    onSelectConv: (id: string) => { setActiveConvId(id); setMobileSidebar(false); },
+    onNewChat: newChat,
+  };
+
+  return (
+    <div className={isDark ? "dark" : ""}>
+      <div className="w-screen h-screen overflow-hidden flex bg-background text-foreground relative"
+        style={{ fontFamily: "Inter,sans-serif", transition: "background-color 0.3s,color 0.3s" }}>
+
+        {/* Watermark — sits at z-0, everything else is above */}
+        <BackgroundWatermark isDark={isDark}/>
+
+        <AnimatePresence>{loading && <LoadingScreen onDone={() => setLoading(false)}/>}</AnimatePresence>
+
+        {/* Desktop sidebar */}
+        <AnimatePresence initial={false}>
+          {sidebarOpen && (
+            <motion.div key="sb" initial={{ width: 0, opacity: 0 }} animate={{ width: 264, opacity: 1 }} exit={{ width: 0, opacity: 0 }}
+              transition={{ type: "spring", damping: 30, stiffness: 290 }}
+              className="hidden lg:flex flex-col border-r border-border overflow-hidden flex-shrink-0 relative z-10" style={{ minWidth: 0 }}>
+              <Sidebar {...sbProps}/>
+            </motion.div>
+          )}
+        </AnimatePresence>
+
+        {/* Mobile overlay */}
+        <AnimatePresence>
+          {mobileSidebar && (<>
+            <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
+              onClick={() => setMobileSidebar(false)} className="lg:hidden fixed inset-0 bg-black/55 z-40 backdrop-blur-sm"/>
+            <motion.div initial={{ x: -264 }} animate={{ x: 0 }} exit={{ x: -264 }}
+              transition={{ type: "spring", damping: 30, stiffness: 290 }}
+              className="lg:hidden fixed left-0 top-0 bottom-0 w-[264px] border-r border-border z-50 overflow-hidden">
+              <Sidebar {...sbProps} onMobileClose={() => setMobileSidebar(false)}/>
+            </motion.div>
+          </>)}
+        </AnimatePresence>
+
+        {/* Main area */}
+        <RPCtx.Provider value={item => setRightPanel(item)}>
+          <div className="flex-1 flex flex-col min-w-0 overflow-hidden relative z-10">
+
+            {/* Header — matches reference */}
+            <header className="h-14 flex-shrink-0 flex items-center gap-3 px-4 border-b border-border bg-background">
+              <button onClick={() => { setSidebarOpen(o => !o); setMobileSidebar(o => !o); }}
+                className="p-2 rounded-lg hover:bg-secondary text-muted-foreground hover:text-foreground transition-colors">
+                <Menu className="w-4 h-4"/>
+              </button>
+              <div className="flex items-center gap-2.5">
+                <ShieldAlert className="w-4 h-4 text-blue-400 flex-shrink-0"/>
+                <span className="text-sm font-semibold text-foreground hidden sm:block">OT Security Assessment Console</span>
+                <span className="text-sm font-semibold text-foreground sm:hidden">Vajra OT</span>
+              </div>
+              <div className="flex-1"/>
+              {/* API status badge — click to toggle */}
+              <button onClick={() => setApiOnline(v => !v)}
+                className={`flex items-center gap-1.5 text-[12px] px-3 py-1.5 rounded-full border font-medium transition-all ${
+                  apiOnline
+                    ? "bg-green-500/10 text-green-400 border-green-500/30"
+                    : "bg-red-500/10 text-red-400 border-red-500/30"
+                }`}>
+                <span className={`w-1.5 h-1.5 rounded-full flex-shrink-0 ${apiOnline ? "bg-green-400 animate-pulse" : "bg-red-400"}`}/>
+                {apiOnline ? "API Connected" : "API Offline (Retry)"}
+              </button>
+              <button onClick={() => setIsDark(d => !d)}
+                className="p-2 rounded-lg hover:bg-secondary text-muted-foreground hover:text-foreground transition-colors ml-1">
+                {isDark ? <Sun className="w-4 h-4"/> : <Moon className="w-4 h-4"/>}
+              </button>
+            </header>
+
+            {/* Page content + right panel */}
+            <div className="flex-1 flex overflow-hidden min-h-0">
+              <div className="flex-1 flex flex-col overflow-hidden min-w-0">
+                <AnimatePresence mode="wait">
+                  {currentPage === "chat" && (
+                    <motion.div key="chat" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.18 }}
+                      className="flex-1 flex flex-col overflow-hidden">
+                      <ChatArea messages={messages} isTyping={isTyping} onSend={send}/>
+                    </motion.div>
+                  )}
+                  {currentPage === "topology" && (
+                    <motion.div key="topology" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.18 }}
+                      className="flex-1 flex flex-col overflow-hidden">
+                      <TopologyPage/>
+                    </motion.div>
+                  )}
+                  {currentPage === "vulndb" && (
+                    <motion.div key="vulndb" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.18 }}
+                      className="flex-1 flex flex-col overflow-hidden">
+                      <VulnDbPage/>
+                    </motion.div>
+                  )}
+                </AnimatePresence>
+              </div>
+
+              <AnimatePresence>
+                {rightPanel && <RightPanel key="rp" item={rightPanel} onClose={() => setRightPanel(null)}/>}
+              </AnimatePresence>
+            </div>
+          </div>
+        </RPCtx.Provider>
+      </div>
+    </div>
+  );
+}

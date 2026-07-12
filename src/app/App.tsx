@@ -10,11 +10,12 @@ import {
   ChevronDown, Database, Terminal, Share2,
   Search, ThumbsUp, ThumbsDown, ShieldAlert,
   Zap, Plus, Pin, MessageSquare, Edit2,
+  Gauge, Wifi as WifiIcon,
 } from "lucide-react";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
-type Page = "chat" | "topology" | "vulndb";
+type Page = "chat" | "topology" | "vulndb" | "dashboard";
 type ResponseType = "text" | "discovery" | "assets" | "protocols" | "vulnerabilities" | "recommendations";
 
 interface Message {
@@ -789,6 +790,25 @@ function Sidebar({
       {/* ── Scrollable content ── */}
       <div className="flex-1 overflow-y-auto px-2 py-3 space-y-5">
 
+        {/* Home Dashboard — above New Chat */}
+        <div>
+          <button
+            onClick={() => { onNavigate("dashboard"); onMobileClose?.(); }}
+            className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-sm font-semibold transition-all"
+            style={currentPage === "dashboard" ? {
+              background: "rgba(59,130,246,0.13)",
+              border: "1px solid rgba(59,130,246,0.28)",
+              color: "var(--primary)",
+            } : {
+              background: "var(--secondary)",
+              border: "1px solid var(--border)",
+              color: "var(--foreground)",
+            }}>
+            <Gauge className="w-4 h-4 flex-shrink-0"/>
+            Home Dashboard
+          </button>
+        </div>
+
         {/* New Chat + Search */}
         <div className="space-y-1.5">
           <button onClick={onNewChat}
@@ -1058,6 +1078,318 @@ function VulnDbPage() {
   );
 }
 
+// ─── Network Topology Graph ───────────────────────────────────────────────────
+
+const TOPO_NODES = [
+  { id: "internet",  label: "Internet",     sub: "External WAN",  x: 350, y: 44,  r: 22, color: "#64748B", type: "cloud"    },
+  { id: "fw",        label: "Firewall",      sub: "Palo Alto",     x: 350, y: 138, r: 26, color: "#3B82F6", type: "firewall" },
+  { id: "otswitch",  label: "OT Core",       sub: "Switch L2",     x: 195, y: 255, r: 22, color: "#F97316", type: "switch"   },
+  { id: "dmzswitch", label: "DMZ Switch",    sub: "Layer 3",       x: 505, y: 255, r: 22, color: "#8B5CF6", type: "switch"   },
+  { id: "plc1",      label: "S7-1500 PLC",   sub: "CRITICAL",      x: 88,  y: 375, r: 19, color: "#EF4444", type: "plc"      },
+  { id: "plc2",      label: "ControlLogix",  sub: "HIGH",          x: 195, y: 385, r: 19, color: "#F97316", type: "plc"      },
+  { id: "relay",     label: "SEL 751",       sub: "CRITICAL",      x: 88,  y: 462, r: 17, color: "#EF4444", type: "relay"    },
+  { id: "hmi",       label: "HMI KTP900",    sub: "MEDIUM",        x: 315, y: 375, r: 19, color: "#EAB308", type: "hmi"      },
+  { id: "dcs",       label: "DeltaV DCS",    sub: "HIGH",          x: 315, y: 458, r: 17, color: "#F97316", type: "dcs"      },
+  { id: "historian", label: "PI Historian",  sub: "HIGH",          x: 505, y: 375, r: 19, color: "#F97316", type: "server"   },
+];
+
+const TOPO_EDGES = [
+  { from: "internet",  to: "fw",        color: "#64748B", label: "HTTPS"       },
+  { from: "fw",        to: "otswitch",  color: "#F97316", label: "S7Comm"      },
+  { from: "fw",        to: "dmzswitch", color: "#8B5CF6", label: "OPC-UA"      },
+  { from: "otswitch",  to: "plc1",      color: "#EF4444", label: "S7Comm"      },
+  { from: "otswitch",  to: "plc2",      color: "#F97316", label: "EtherNet/IP" },
+  { from: "otswitch",  to: "relay",     color: "#EF4444", label: "DNP3"        },
+  { from: "otswitch",  to: "hmi",       color: "#EAB308", label: "Modbus/TCP"  },
+  { from: "otswitch",  to: "dcs",       color: "#EAB308", label: "PROFINET"    },
+  { from: "dmzswitch", to: "historian", color: "#8B5CF6", label: "OPC-UA"      },
+];
+
+const TOPO_ZONES = [
+  { label: "OT-ZONE-A",  x: 44,  y: 340, w: 208, h: 148, color: "#EF4444" },
+  { label: "OT-ZONE-B",  x: 268, y: 340, w: 106, h: 80,  color: "#EAB308" },
+  { label: "OT-ZONE-C",  x: 268, y: 428, w: 106, h: 58,  color: "#F97316" },
+  { label: "DMZ",         x: 458, y: 222, w: 120, h: 172, color: "#8B5CF6" },
+];
+
+const NODE_ICONS: Record<string, string> = {
+  cloud: "WAN", firewall: "FW", switch: "SW", plc: "PLC",
+  relay: "RTU", hmi: "HMI", dcs: "DCS", server: "SRV",
+};
+
+function NetworkTopologyGraph({ isDark }: { isDark: boolean }) {
+  const [hovered, setHovered] = useState<string | null>(null);
+  const nodeFill   = isDark ? "#101C2E" : "#FFFFFF";
+  const labelFill  = isDark ? "#CBD5E1" : "#334155";
+  const subFill    = isDark ? "#475569" : "#94A3B8";
+  const gridStroke = isDark ? "rgba(59,130,246,0.07)" : "rgba(59,130,246,0.09)";
+
+  function getNode(id: string) { return TOPO_NODES.find(n => n.id === id)!; }
+
+  return (
+    <div className="w-full rounded-2xl border border-border overflow-hidden bg-card shadow-sm">
+      <div className="px-5 py-3.5 border-b border-border flex items-center justify-between flex-wrap gap-3">
+        <div>
+          <p className="text-sm font-semibold text-foreground">Live Network Topology</p>
+          <p className="text-[11px] text-muted-foreground mt-0.5">ICS Test Environment · {TOPO_NODES.length} nodes · {TOPO_ZONES.length} zones</p>
+        </div>
+        <div className="flex items-center gap-3 flex-wrap">
+          {[["Critical","#EF4444"],["High","#F97316"],["Medium","#EAB308"],["Secure","#3B82F6"]].map(([l,c]) => (
+            <span key={l} className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
+              <span className="w-2 h-2 rounded-full flex-shrink-0" style={{ background: c }}/>
+              {l}
+            </span>
+          ))}
+        </div>
+      </div>
+      <div className="relative w-full" style={{ paddingBottom: "73%" }}>
+        <svg className="absolute inset-0 w-full h-full" viewBox="0 0 700 510"
+          style={{ fontFamily: "Inter, sans-serif" }}>
+
+          {/* Grid lines */}
+          <defs>
+            <pattern id="tgrid" width="35" height="35" patternUnits="userSpaceOnUse">
+              <path d="M 35 0 L 0 0 0 35" fill="none" stroke={gridStroke} strokeWidth="0.8"/>
+            </pattern>
+            {TOPO_EDGES.map((e, i) => {
+              const f = getNode(e.from); const t = getNode(e.to);
+              return (
+                <linearGradient key={i} id={`eg${i}`} x1={f.x} y1={f.y} x2={t.x} y2={t.y} gradientUnits="userSpaceOnUse">
+                  <stop offset="0%" stopColor={f.color} stopOpacity="0.5"/>
+                  <stop offset="100%" stopColor={t.color} stopOpacity="0.5"/>
+                </linearGradient>
+              );
+            })}
+          </defs>
+          <rect width="700" height="510" fill="url(#tgrid)"/>
+
+          {/* Zone regions */}
+          {TOPO_ZONES.map(z => (
+            <g key={z.label}>
+              <rect x={z.x} y={z.y} width={z.w} height={z.h} rx="10"
+                fill={z.color} fillOpacity="0.05"
+                stroke={z.color} strokeOpacity="0.22" strokeWidth="1.2" strokeDasharray="5 3"/>
+              <text x={z.x+8} y={z.y+15} fill={z.color} fillOpacity="0.65"
+                fontSize="8" fontWeight="700" letterSpacing="0.1em">{z.label}</text>
+            </g>
+          ))}
+
+          {/* Edges */}
+          {TOPO_EDGES.map((e, i) => {
+            const f = getNode(e.from); const t = getNode(e.to);
+            const isHov = hovered === e.from || hovered === e.to;
+            const mx = (f.x + t.x) / 2; const my = (f.y + t.y) / 2;
+            return (
+              <g key={i}>
+                <line x1={f.x} y1={f.y} x2={t.x} y2={t.y}
+                  stroke={`url(#eg${i})`}
+                  strokeWidth={isHov ? 2.2 : 1.4}
+                  strokeOpacity={isHov ? 0.9 : 0.35}/>
+                {isHov && (
+                  <text x={mx} y={my - 5} textAnchor="middle" fontSize="7.5"
+                    fill={e.color} fillOpacity="0.9" fontWeight="600">{e.label}</text>
+                )}
+              </g>
+            );
+          })}
+
+          {/* Flow particles along edges */}
+          {TOPO_EDGES.map((e, i) => {
+            const f = getNode(e.from); const t = getNode(e.to);
+            return (
+              <motion.circle key={`fp${i}`} r="3.2" fill={e.color} fillOpacity="0.75"
+                animate={{ cx: [f.x, t.x, t.x], cy: [f.y, t.y, t.y], opacity: [0, 0.9, 0] }}
+                transition={{ duration: 2.8, repeat: Infinity, delay: i * 0.42, ease: "easeInOut" }}/>
+            );
+          })}
+
+          {/* Nodes */}
+          {TOPO_NODES.map(n => {
+            const isHov = hovered === n.id;
+            return (
+              <g key={n.id} style={{ cursor: "pointer" }}
+                onMouseEnter={() => setHovered(n.id)}
+                onMouseLeave={() => setHovered(null)}>
+                {/* Pulse ring */}
+                {n.type !== "cloud" && (
+                  <motion.circle cx={n.x} cy={n.y} r={n.r}
+                    fill="none" stroke={n.color} strokeWidth="1.5"
+                    animate={{ r: [n.r, n.r + 11, n.r + 11], opacity: [0.6, 0, 0] }}
+                    transition={{ duration: 2.8, repeat: Infinity, delay: TOPO_NODES.indexOf(n) * 0.3 }}/>
+                )}
+                {/* Hover glow */}
+                {isHov && <circle cx={n.x} cy={n.y} r={n.r + 9}
+                  fill={n.color} fillOpacity="0.1" stroke={n.color} strokeOpacity="0.3" strokeWidth="1"/>}
+                {/* Body */}
+                <circle cx={n.x} cy={n.y} r={n.r}
+                  fill={nodeFill} stroke={n.color}
+                  strokeWidth={isHov ? 2.5 : 1.8} strokeOpacity={isHov ? 1 : 0.7}/>
+                {/* Icon label */}
+                <text x={n.x} y={n.y + 1} textAnchor="middle" dominantBaseline="middle"
+                  fontSize={n.r > 22 ? "8.5" : "7.5"} fontWeight="800"
+                  fill={n.color} fillOpacity="0.95" letterSpacing="0.04em">
+                  {NODE_ICONS[n.type] ?? "OT"}
+                </text>
+                {/* Device name */}
+                <text x={n.x} y={n.y + n.r + 13} textAnchor="middle"
+                  fontSize="8.5" fontWeight="600" fill={labelFill}>{n.label}</text>
+                {/* Sub label */}
+                <text x={n.x} y={n.y + n.r + 24} textAnchor="middle"
+                  fontSize="7" fill={n.color} fillOpacity="0.7">{n.sub}</text>
+              </g>
+            );
+          })}
+        </svg>
+      </div>
+    </div>
+  );
+}
+
+// ─── Dashboard Page ───────────────────────────────────────────────────────────
+
+function DashboardPage({ isDark }: { isDark: boolean }) {
+  const kpis = [
+    { label: "Total Assets",   value: "47",  delta: "+3 today",  color: "#3B82F6", icon: Cpu       },
+    { label: "Vulnerabilities",value: "30",  delta: "3 critical", color: "#EF4444", icon: ShieldAlert},
+    { label: "Active Protocols",value: "8",  delta: "6 insecure", color: "#F97316", icon: WifiIcon  },
+    { label: "Network Zones",  value: "4",   delta: "All online", color: "#10B981", icon: Network   },
+  ];
+
+  const alerts = [
+    { sev: "critical", msg: "CVE-2023-44193 — RCE on S7-1500 PLC",        time: "2m ago"  },
+    { sev: "critical", msg: "Unauthenticated Modbus write on port 502",    time: "8m ago"  },
+    { sev: "high",     msg: "InTouch path traversal — HMI Server",         time: "34m ago" },
+    { sev: "high",     msg: "MQTT broker transmitting credentials in clear",time: "1h ago"  },
+    { sev: "medium",   msg: "DNP3 basic auth — SEL 751 Feeder Relay",      time: "2h ago"  },
+  ];
+
+  const protocolRisk = [
+    { name: "S7Comm",      risk: "critical", pct: 92 },
+    { name: "Modbus/TCP",  risk: "critical", pct: 88 },
+    { name: "MQTT",        risk: "high",     pct: 74 },
+    { name: "EtherNet/IP", risk: "medium",   pct: 55 },
+    { name: "DNP3",        risk: "medium",   pct: 48 },
+    { name: "OPC-UA",      risk: "low",      pct: 18 },
+  ];
+
+  const riskColor: Record<string, string> = {
+    critical: "#EF4444", high: "#F97316", medium: "#EAB308", low: "#10B981",
+  };
+
+  return (
+    <div className="flex-1 overflow-y-auto">
+      <div className="max-w-6xl mx-auto px-6 py-6 space-y-6">
+
+        {/* Header */}
+        <div className="flex items-start justify-between gap-4 flex-wrap">
+          <div>
+            <h2 className="text-xl font-bold text-foreground tracking-tight">Security Overview</h2>
+            <p className="text-sm text-muted-foreground mt-1">ICS Test Environment · Last scan 14 min ago · {new Date().toLocaleDateString("en-GB", { weekday:"long", day:"numeric", month:"long" })}</p>
+          </div>
+          <div className="flex items-center gap-2">
+            <span className="flex items-center gap-1.5 text-[12px] px-3 py-1.5 rounded-full bg-green-500/10 text-green-500 border border-green-500/25 font-medium">
+              <span className="w-1.5 h-1.5 rounded-full bg-green-500 animate-pulse"/>Live Monitoring
+            </span>
+            <span className="flex items-center gap-1.5 text-[12px] px-3 py-1.5 rounded-full bg-red-500/10 text-red-500 border border-red-500/25 font-medium">
+              <span className="w-1.5 h-1.5 rounded-full bg-red-500"/>3 Critical
+            </span>
+          </div>
+        </div>
+
+        {/* KPI cards */}
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+          {kpis.map((k, i) => {
+            const Icon = k.icon;
+            return (
+              <motion.div key={k.label} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }}
+                transition={{ delay: i * 0.06 }}
+                className="bg-card border border-border rounded-2xl p-5 space-y-3 hover:shadow-md transition-shadow">
+                <div className="flex items-center justify-between">
+                  <div className="w-9 h-9 rounded-xl flex items-center justify-center"
+                    style={{ background: `${k.color}15`, border: `1px solid ${k.color}30` }}>
+                    <Icon className="w-4 h-4" style={{ color: k.color }}/>
+                  </div>
+                  <span className="text-[11px] text-muted-foreground px-2 py-0.5 rounded-full bg-secondary border border-border">{k.delta}</span>
+                </div>
+                <div>
+                  <p className="text-3xl font-bold tracking-tight" style={{ color: k.color, fontFamily: "JetBrains Mono,monospace" }}>{k.value}</p>
+                  <p className="text-[12px] text-muted-foreground mt-1 font-medium">{k.label}</p>
+                </div>
+              </motion.div>
+            );
+          })}
+        </div>
+
+        {/* Topology + Alerts row */}
+        <div className="grid grid-cols-1 xl:grid-cols-3 gap-4">
+          <div className="xl:col-span-2">
+            <NetworkTopologyGraph isDark={isDark}/>
+          </div>
+
+          {/* Recent Alerts */}
+          <div className="flex flex-col rounded-2xl border border-border bg-card overflow-hidden shadow-sm">
+            <div className="px-5 py-3.5 border-b border-border flex items-center justify-between">
+              <p className="text-sm font-semibold text-foreground">Recent Alerts</p>
+              <span className="text-[11px] px-2 py-0.5 rounded-full bg-red-500/10 text-red-400 border border-red-500/25">{alerts.length} active</span>
+            </div>
+            <div className="flex-1 divide-y divide-border overflow-y-auto">
+              {alerts.map((a, i) => (
+                <motion.div key={i} initial={{ opacity: 0, x: 8 }} animate={{ opacity: 1, x: 0 }}
+                  transition={{ delay: 0.08 + i * 0.06 }}
+                  className="px-4 py-3 hover:bg-secondary/50 transition-colors">
+                  <div className="flex items-start gap-2.5">
+                    <span className="w-1.5 h-1.5 rounded-full mt-1.5 flex-shrink-0"
+                      style={{ background: riskColor[a.sev] }}/>
+                    <div className="flex-1 min-w-0">
+                      <p className="text-[12px] text-foreground/85 leading-snug">{a.msg}</p>
+                      <p className="text-[10px] text-muted-foreground mt-1">{a.time}</p>
+                    </div>
+                    <span className="text-[10px] px-1.5 py-0.5 rounded border flex-shrink-0 font-semibold"
+                      style={{ color: riskColor[a.sev], borderColor: `${riskColor[a.sev]}35`, background: `${riskColor[a.sev]}10` }}>
+                      {a.sev.toUpperCase().slice(0,4)}
+                    </span>
+                  </div>
+                </motion.div>
+              ))}
+            </div>
+          </div>
+        </div>
+
+        {/* Protocol Risk row */}
+        <div className="bg-card border border-border rounded-2xl p-5 shadow-sm">
+          <div className="flex items-center justify-between mb-4">
+            <p className="text-sm font-semibold text-foreground">Protocol Risk Exposure</p>
+            <span className="text-[11px] text-muted-foreground">8 protocols detected</span>
+          </div>
+          <div className="space-y-3">
+            {protocolRisk.map((p, i) => (
+              <motion.div key={p.name} initial={{ opacity: 0, scaleX: 0 }} animate={{ opacity: 1, scaleX: 1 }}
+                transition={{ delay: 0.15 + i * 0.07, ease: "easeOut" }}
+                className="flex items-center gap-4">
+                <span className="w-24 text-[12px] font-mono font-semibold text-foreground flex-shrink-0"
+                  style={{ fontFamily: "JetBrains Mono,monospace" }}>{p.name}</span>
+                <div className="flex-1 h-2 rounded-full bg-secondary overflow-hidden">
+                  <motion.div className="h-full rounded-full"
+                    initial={{ width: 0 }} animate={{ width: `${p.pct}%` }}
+                    transition={{ delay: 0.2 + i * 0.07, duration: 0.7, ease: "easeOut" }}
+                    style={{ background: riskColor[p.risk] }}/>
+                </div>
+                <span className="w-8 text-right text-[11px] font-mono text-muted-foreground flex-shrink-0"
+                  style={{ fontFamily: "JetBrains Mono,monospace" }}>{p.pct}%</span>
+                <span className="text-[10px] px-2 py-0.5 rounded border font-semibold w-16 text-center flex-shrink-0"
+                  style={{ color: riskColor[p.risk], borderColor: `${riskColor[p.risk]}35`, background: `${riskColor[p.risk]}10` }}>
+                  {p.risk.toUpperCase().slice(0,4)}
+                </span>
+              </motion.div>
+            ))}
+          </div>
+        </div>
+
+      </div>
+    </div>
+  );
+}
+
 // ─── Chat Area ────────────────────────────────────────────────────────────────
 
 function ChatArea({ messages, isTyping, onSend }: { messages: Message[]; isTyping: boolean; onSend: (q: string) => void }) {
@@ -1121,7 +1453,7 @@ function ChatArea({ messages, isTyping, onSend }: { messages: Message[]; isTypin
 
 export default function App() {
   const [loading,       setLoading]       = useState(true);
-  const [isDark,        setIsDark]        = useState(true);
+  const [isDark,        setIsDark]        = useState(false);
   const [sidebarOpen,   setSidebarOpen]   = useState(true);
   const [mobileSidebar, setMobileSidebar] = useState(false);
   const [currentPage,   setCurrentPage]   = useState<Page>("chat");
@@ -1236,6 +1568,12 @@ export default function App() {
             <div className="flex-1 flex overflow-hidden min-h-0">
               <div className="flex-1 flex flex-col overflow-hidden min-w-0">
                 <AnimatePresence mode="wait">
+                  {currentPage === "dashboard" && (
+                    <motion.div key="dashboard" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.18 }}
+                      className="flex-1 flex flex-col overflow-hidden">
+                      <DashboardPage isDark={isDark}/>
+                    </motion.div>
+                  )}
                   {currentPage === "chat" && (
                     <motion.div key="chat" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.18 }}
                       className="flex-1 flex flex-col overflow-hidden">

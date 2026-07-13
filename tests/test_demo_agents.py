@@ -82,10 +82,10 @@ def test_process_intelligence(protocol_enriched_assets):
         assert asset["criticality"] is not None, f"Null criticality for {asset.get('id')}"
     
     # Check Safety PLC is always Critical
-    boiler_plc = next((a for a in process_enriched if "boiler" in a.get("hostname", "").lower()), None)
-    if boiler_plc:
-        assert boiler_plc["criticality"] == CriticalityLevel.CRITICAL.value, \
-            f"Safety PLC should be Critical, got {boiler_plc['criticality']}"
+    safety_plc = next((a for a in process_enriched if "safety" in a.get("hostname", "").lower()), None)
+    if safety_plc:
+        assert safety_plc["criticality"] == CriticalityLevel.CRITICAL.value, \
+            f"Safety PLC should be Critical, got {safety_plc['criticality']}"
     
     print("✅ Process Intelligence Agent: PASS")
     return process_enriched

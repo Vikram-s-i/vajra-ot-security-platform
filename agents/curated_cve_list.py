@@ -27,8 +27,8 @@ CURATED_CVES = [
         "cvss_score": 9.8,
         "cvss_vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H",
         "affected_vendors": ["Schneider Electric"],
-        "affected_products": ["Modicon M241", "Modicon M251", "Modicon M258"],
-        "affected_versions": ["< 5.0.1.0"],
+        "affected_products": ["Modicon M241", "Modicon M251", "Modicon M258", "Modicon M221"],
+        "affected_versions": ["< 5.0.1.0", "1.6.2.0"],
         "published_date": "2020-08-12",
         "references": [
             "https://www.cisa.gov/news-events/ics-advisories/icsa-20-224-04"
@@ -41,8 +41,8 @@ CURATED_CVES = [
         "cvss_score": 7.5,
         "cvss_vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:H",
         "affected_vendors": ["Siemens"],
-        "affected_products": ["SIMATIC S7-1200"],
-        "affected_versions": ["All versions < V4.4"],
+        "affected_products": ["SIMATIC S7-1200", "S7-1200 CPU 1212C"],
+        "affected_versions": ["All versions < V4.4", "V3.0"],
         "published_date": "2019-09-10",
         "references": [
             "https://www.cisa.gov/news-events/ics-advisories/icsa-19-253-03"
@@ -61,6 +61,18 @@ CURATED_CVES = [
         "references": [
             "https://www.cisa.gov/news-events/ics-advisories/icsa-22-165-01"
         ]
+    },
+    {
+        "cve_id": "CVE-2021-31664",
+        "title": "OpenPLC Runtime Buffer Overflow",
+        "description": "Stack-based buffer overflow in OpenPLC Runtime allows remote attackers to execute arbitrary code.",
+        "cvss_score": 9.8,
+        "cvss_vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H",
+        "affected_vendors": ["OpenPLC", "Raspberry Pi"],
+        "affected_products": ["OpenPLC", "OpenPLC Runtime", "Pi 4 running OpenPLC"],
+        "affected_versions": ["v3"],
+        "published_date": "2021-04-20",
+        "references": ["https://www.cisa.gov/news-events/ics-advisories/icsa-21-110-01"]
     },
     {
         "cve_id": "CVE-2021-38406",

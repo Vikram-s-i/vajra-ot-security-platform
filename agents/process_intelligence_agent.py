@@ -13,10 +13,11 @@ logger = logging.getLogger(__name__)
 
 class ProcessRole(str, Enum):
     """Functional roles for OT devices."""
-    CONVEYOR_PLC = "Conveyor PLC"
-    BOILER_PLC = "Boiler PLC"
-    SAFETY_PLC = "Safety PLC"
-    PACKAGING_HMI = "Packaging HMI"
+    CONVEYOR_PLC = "Conveyor & Material Transport"
+    PACKAGING_PLC = "Packaging Station"
+    ASSEMBLY_PLC = "Robotic Assembly"
+    SAFETY_PLC = "Utilities, Alarm & Safety Controller"
+    DECEPTION_DEVICE = "Deception Device / Fake PLC-HMI"
     HISTORIAN_SERVER = "Historian Server"
     ENGINEERING_WORKSTATION = "Engineering Workstation"
     SCADA_SERVER = "SCADA Server"
@@ -47,15 +48,13 @@ class ProcessIntelligenceAgent:
     - Tag/register mapping for deeper process understanding
     """
     
-    # Role inference rules (simplified for demo)
+    # Role inference rules (aligned with user's PLCs)
     ROLE_INFERENCE_RULES = {
         "conveyor": (ProcessRole.CONVEYOR_PLC, CriticalityLevel.HIGH),
-        "boiler": (ProcessRole.BOILER_PLC, CriticalityLevel.CRITICAL),
+        "packaging": (ProcessRole.PACKAGING_PLC, CriticalityLevel.MEDIUM),
+        "assembly": (ProcessRole.ASSEMBLY_PLC, CriticalityLevel.HIGH),
         "safety": (ProcessRole.SAFETY_PLC, CriticalityLevel.CRITICAL),
-        "packaging": (ProcessRole.PACKAGING_HMI, CriticalityLevel.MEDIUM),
-        "historian": (ProcessRole.HISTORIAN_SERVER, CriticalityLevel.MEDIUM),
-        "scada": (ProcessRole.SCADA_SERVER, CriticalityLevel.HIGH),
-        "hmi": (ProcessRole.PACKAGING_HMI, CriticalityLevel.MEDIUM),
+        "honeypot": (ProcessRole.DECEPTION_DEVICE, CriticalityLevel.LOW),
     }
     
     def __init__(self):
@@ -155,10 +154,11 @@ class ProcessIntelligenceAgent:
         
         # Role-specific descriptions
         role_descriptions = {
-            ProcessRole.CONVEYOR_PLC: f"controls the conveyor belt system",
-            ProcessRole.BOILER_PLC: f"controls the industrial boiler",
-            ProcessRole.SAFETY_PLC: f"manages safety interlocks and emergency shutdowns",
-            ProcessRole.PACKAGING_HMI: f"provides operator interface for packaging line",
+            ProcessRole.CONVEYOR_PLC: f"controls the conveyor and material transport system",
+            ProcessRole.PACKAGING_PLC: f"manages the packaging line station",
+            ProcessRole.ASSEMBLY_PLC: f"coordinates the robotic assembly and production cell",
+            ProcessRole.SAFETY_PLC: f"manages safety interlocks, alarms, and utilities",
+            ProcessRole.DECEPTION_DEVICE: f"acts as a simulated decoy / industrial honeypot to capture scanning activity",
             ProcessRole.HISTORIAN_SERVER: f"stores historical process data and trends",
             ProcessRole.SCADA_SERVER: f"coordinates supervisory control across the facility",
             ProcessRole.ENGINEERING_WORKSTATION: f"used for PLC programming and configuration",

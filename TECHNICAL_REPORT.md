@@ -59,7 +59,7 @@ The `Planner` is the stateful orchestration engine of the backend. It maintains 
   * **Modbus Missing Authentication:** Connects via `socket` to Modbus TCP and issues a benign `Read Holding Registers` (Function Code 3). If accepted, flags unauthenticated access.
   * **CVE Matching:** Matches identified vendor/model/firmware strings against curated CVE advisory entries in `agents/curated_cve_list.py`.
   * **Insecure Protocols:** Checks detected protocols against cleartext standards (Modbus/TCP, S7Comm).
-* **Simulated Environment (Fallback Mode):** Yields **15 distinct vulnerability findings** prioritized across the 5 PLCs.
+* **Simulated Environment (Fallback Mode):** Yields **26 distinct vulnerability findings** prioritized across the 5 PLCs.
 * **Real OpenPLC Connected Mode:** When a real OpenPLC instance is scanned, the agent actively detects:
   1. Default credentials vulnerability (verifying `openplc`/`openplc` HTTP dashboard login).
   2. Missing authentication vulnerability (connecting to Modbus port 502/5020 and verifying unauthenticated FC3 read/write query execution).
@@ -69,13 +69,17 @@ The `Planner` is the stateful orchestration engine of the backend. It maintains 
 ### 2.6. Recommendation Agent
 * **File:** `c:\Coding\Vajra-OT\agents\recommendation_agent.py`
 * **Network Connectivity:** None (data analysis only).
-* **Remediation Techniques Configured:** Contains **6 distinct remediation templates** mapping to all parsed finding types:
+* **Remediation Techniques Configured:** Contains **10 distinct remediation templates** mapping to all parsed finding types:
   1. **Change Default Credentials**: Password manager generation guide, vendor management settings, password complexity constraints.
   2. **Implement Authentication Controls**: Firewall/ACL whitelisting, IP blacklisting, Modbus/TCP Security configurations.
-  3. **Apply Security Patch / Firmware Upgrade**: Maintenance window scheduling, test verification in a digital twin, config backups, post-upgrade audits.
-  4. **Mitigate Insecure Protocol Usage**: Network segmentation (VLANs), IDS/IPS signatures (Claroty/Nozomi).
-  5. **Close Unused Network Ports**: Service disabling (Telnet/FTP), port sweep baseline audits.
-  6. **Secure Remote Access**: Jump server setup, Multi-Factor Authentication (MFA), RDP/VNC restriction.
+  3. **Enforce Signed Firmware Policy**: write-protection toggle audits, password security on programming interfaces, signature vendor checks.
+  4. **Lock Key Switch in RUN Mode**: physical keyswitch inspection guides, remote command locks, logic checksum verify checks.
+  5. **Disable Cleartext Legacy Ports**: Telnet/FTP closure routines, secure SSH/HTTPS migrations.
+  6. **Configure Rate Limiting & TCP Keepalives**: session limits, keepalive optimizations, SYN flood signature definitions.
+  7. **Apply Security Patch / Firmware Upgrade**: Maintenance window scheduling, test verification in a digital twin, config backups, post-upgrade audits.
+  8. **Mitigate Insecure Protocol Usage**: Network segmentation (VLANs), IDS/IPS signatures (Claroty/Nozomi).
+  9. **Close Unused Network Ports**: Service disabling (Telnet/FTP), port sweep baseline audits.
+  10. **Secure Remote Access**: Jump server setup, Multi-Factor Authentication (MFA), RDP/VNC restriction.
 
 ## 3. Severity and Prioritization Pipeline
 * **Files Involved:** `c:\Coding\Vajra-OT\severity\severity_tagger.py` (Orchestrated by Planner)

@@ -1364,10 +1364,13 @@ function NetworkTopologyGraph({ isDark, assets }: { isDark: boolean; assets?: an
     }
     
     if (matchedAsset) {
+      const isOffline = matchedAsset.status === "inactive" || matchedAsset.status === "offline";
       return {
         ...n,
         label: matchedAsset.model || n.label,
-        sub: matchedAsset.criticality ? matchedAsset.criticality.toUpperCase() : n.sub,
+        sub: isOffline ? "OFFLINE" : (matchedAsset.criticality ? matchedAsset.criticality.toUpperCase() : n.sub),
+        color: isOffline ? "#64748B" : n.color,
+        isOffline: isOffline
       };
     }
     return n;
@@ -1381,7 +1384,7 @@ function NetworkTopologyGraph({ isDark, assets }: { isDark: boolean; assets?: an
           <p className="text-[11px] text-muted-foreground mt-0.5">ICS Test Environment · {TOPO_NODES.length} nodes · {TOPO_ZONES.length} zones</p>
         </div>
         <div className="flex items-center gap-3 flex-wrap">
-          {[["Critical","#EF4444"],["High","#F97316"],["Medium","#EAB308"],["Secure","#3B82F6"]].map(([l,c]) => (
+          {[["Critical","#EF4444"],["High","#F97316"],["Medium","#EAB308"],["Secure","#3B82F6"],["Offline","#64748B"]].map(([l,c]) => (
             <span key={l} className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
               <span className="w-2 h-2 rounded-full flex-shrink-0" style={{ background: c }}/>
               {l}
@@ -1458,7 +1461,7 @@ function NetworkTopologyGraph({ isDark, assets }: { isDark: boolean; assets?: an
                 onMouseEnter={() => setHovered(n.id)}
                 onMouseLeave={() => setHovered(null)}>
                 {/* Pulse ring */}
-                {n.type !== "cloud" && (
+                {n.type !== "cloud" && !n.isOffline && (
                   <motion.circle cx={n.x} cy={n.y} r={n.r}
                     fill="none" stroke={n.color} strokeWidth="1.5"
                     animate={{ r: [n.r, n.r + 11, n.r + 11], opacity: [0.6, 0, 0] }}
@@ -1502,24 +1505,29 @@ function DashboardPage({
   enrichedAssets?: any[]; 
   vulnerabilities?: any[];
 }) {
-  const assetCount = discoveredDevices && discoveredDevices.length > 0 ? discoveredDevices.length : 47;
-  const vulnCount = vulnerabilities && vulnerabilities.length > 0 ? vulnerabilities.length : 30;
-  const criticalCount = vulnerabilities && vulnerabilities.length > 0 ? vulnerabilities.filter(f => f.severity === "Critical").length : 3;
+  const [viewMode, setViewMode] = useState<"live" | "default">("live");
+  const showDemo = viewMode === "default";
+
+  const assetCount = (!showDemo && discoveredDevices && discoveredDevices.length > 0) ? discoveredDevices.length : (showDemo ? 47 : 0);
+  const vulnCount = (!showDemo && vulnerabilities && vulnerabilities.length > 0) ? vulnerabilities.length : (showDemo ? 30 : 0);
+  const criticalCount = (!showDemo && vulnerabilities && vulnerabilities.length > 0) ? vulnerabilities.filter(f => f.severity === "Critical").length : (showDemo ? 3 : 0);
 
   const getProtoCount = () => {
-    if (!enrichedAssets || enrichedAssets.length === 0) return 8;
+    if (showDemo) return 8;
+    if (!enrichedAssets || enrichedAssets.length === 0) return 0;
     return Array.from(new Set(enrichedAssets.flatMap(a => a.protocols || []))).length;
   };
 
   const kpis = [
-    { label: "Total Assets",   value: assetCount.toString(),  delta: discoveredDevices && discoveredDevices.length > 0 ? "Live scan" : "+3 today",  color: "#3B82F6", icon: Cpu       },
-    { label: "Vulnerabilities",value: vulnCount.toString(),  delta: vulnerabilities && vulnerabilities.length > 0 ? `${criticalCount} critical` : "3 critical", color: "#EF4444", icon: ShieldAlert},
-    { label: "Active Protocols",value: getProtoCount().toString(),  delta: enrichedAssets && enrichedAssets.length > 0 ? "Parsed" : "6 insecure", color: "#F97316", icon: WifiIcon  },
-    { label: "Network Zones",  value: "4",   delta: "All online", color: "#10B981", icon: Network   },
+    { label: "Total Assets",   value: assetCount.toString(),  delta: (!showDemo && discoveredDevices && discoveredDevices.length > 0) ? "Live scan" : (showDemo ? "+3 today" : "0 scan"),  color: "#3B82F6", icon: Cpu       },
+    { label: "Vulnerabilities",value: vulnCount.toString(),  delta: (!showDemo && vulnerabilities && vulnerabilities.length > 0) ? `${criticalCount} critical` : (showDemo ? "3 critical" : "0 alerts"), color: "#EF4444", icon: ShieldAlert},
+    { label: "Active Protocols",value: getProtoCount().toString(),  delta: (!showDemo && enrichedAssets && enrichedAssets.length > 0) ? "Parsed" : (showDemo ? "6 insecure" : "0 parsed"), color: "#F97316", icon: WifiIcon  },
+    { label: "Network Zones",  value: showDemo || (discoveredDevices && discoveredDevices.length > 0) ? "4" : "0",   delta: (showDemo || (discoveredDevices && discoveredDevices.length > 0)) ? "All online" : "Offline", color: "#10B981", icon: Network   },
   ];
 
   const getAlerts = () => {
-    if (!vulnerabilities || vulnerabilities.length === 0) return alerts;
+    if (showDemo) return alerts;
+    if (!vulnerabilities || vulnerabilities.length === 0) return [];
     return vulnerabilities.map(v => {
       return {
         sev: (v.severity || "medium").toLowerCase(),
@@ -1530,7 +1538,8 @@ function DashboardPage({
   };
 
   const getProtocolRisk = () => {
-    if (!enrichedAssets || enrichedAssets.length === 0) return protocolRisk;
+    if (showDemo) return protocolRisk;
+    if (!enrichedAssets || enrichedAssets.length === 0) return [];
     
     const protocolMap: Record<string, any> = {};
     enrichedAssets.forEach(a => {
@@ -1578,6 +1587,14 @@ function DashboardPage({
   const displayAlerts = getAlerts();
   const displayProtocolRisk = getProtocolRisk();
 
+  const demoAssets = [
+    { id: "asset-001", hostname: "plc-01-conveyor", vendor: "Siemens", model: "S7-1200", criticality: "Critical", status: "active", protocols: ["Modbus TCP", "S7Comm"] },
+    { id: "asset-002", hostname: "plc-02-packaging", vendor: "Schneider Electric", model: "Modicon M221", criticality: "High", status: "active", protocols: ["Modbus TCP"] },
+    { id: "asset-003", hostname: "plc-03-assembly", vendor: "WAGO", model: "PFC200", criticality: "Medium", status: "active", protocols: ["Modbus TCP", "SNMP"] },
+    { id: "asset-004", hostname: "plc-04-safety", vendor: "Raspberry Pi", model: "OpenPLC", criticality: "Critical", status: "active", protocols: ["Modbus TCP"] },
+    { id: "asset-005", hostname: "dcs-honeypot", vendor: "Conpot", model: "Simulated S7", criticality: "Low", status: "active", protocols: ["S7Comm"] }
+  ];
+
   return (
     <div className="flex-1 overflow-y-auto">
       <div className="max-w-6xl mx-auto px-6 py-6 space-y-6">
@@ -1586,14 +1603,23 @@ function DashboardPage({
         <div className="flex items-start justify-between gap-4 flex-wrap">
           <div>
             <h2 className="text-xl font-bold text-foreground tracking-tight">Security Overview</h2>
-            <p className="text-sm text-muted-foreground mt-1">ICS Test Environment · {vulnerabilities && vulnerabilities.length > 0 ? "Scan complete" : "Real-time monitor"} · {new Date().toLocaleDateString("en-GB", { weekday:"long", day:"numeric", month:"long" })}</p>
+            <p className="text-sm text-muted-foreground mt-1">ICS Test Environment · {(!showDemo && vulnerabilities && vulnerabilities.length > 0) ? "Scan complete" : (showDemo ? "Demo preview" : "Real-time monitor")} · {new Date().toLocaleDateString("en-GB", { weekday:"long", day:"numeric", month:"long" })}</p>
           </div>
-          <div className="flex items-center gap-2">
-            <span className="flex items-center gap-1.5 text-[12px] px-3 py-1.5 rounded-full bg-green-500/10 text-green-500 border border-green-500/25 font-medium">
-              <span className="w-1.5 h-1.5 rounded-full bg-green-500 animate-pulse"/>Live Monitoring
-            </span>
+          <div className="flex items-center gap-3">
+            <div className="flex bg-secondary p-1 rounded-xl border border-border shadow-inner">
+              <button 
+                onClick={() => setViewMode("live")}
+                className={`text-[12px] px-3.5 py-1.5 rounded-lg font-bold transition-all flex items-center gap-2 ${viewMode === "live" ? "bg-background text-foreground shadow" : "text-muted-foreground hover:text-foreground"}`}>
+                <span className={`w-1.5 h-1.5 rounded-full inline-block ${viewMode === "live" ? "bg-green-500 animate-pulse" : "bg-muted-foreground"}`}/>Live Data
+              </button>
+              <button 
+                onClick={() => setViewMode("default")}
+                className={`text-[12px] px-3.5 py-1.5 rounded-lg font-bold transition-all flex items-center gap-2 ${viewMode === "default" ? "bg-background text-foreground shadow" : "text-muted-foreground hover:text-foreground"}`}>
+                <span className={`w-1.5 h-1.5 rounded-full inline-block ${viewMode === "default" ? "bg-blue-500" : "bg-muted-foreground"}`}/>Demo Preview
+              </button>
+            </div>
             {criticalCount > 0 && (
-              <span className="flex items-center gap-1.5 text-[12px] px-3 py-1.5 rounded-full bg-red-500/10 text-red-500 border border-red-500/25 font-medium">
+              <span className="flex items-center gap-1.5 text-[12px] px-3 py-1.5 rounded-full bg-red-500/10 text-red-500 border border-red-500/25 font-bold">
                 <span className="w-1.5 h-1.5 rounded-full bg-red-500"/>{criticalCount} Critical
               </span>
             )}
@@ -1627,7 +1653,7 @@ function DashboardPage({
         {/* Topology + Alerts row */}
         <div className="grid grid-cols-1 xl:grid-cols-3 gap-4">
           <div className="xl:col-span-2">
-            <NetworkTopologyGraph isDark={isDark} assets={enrichedAssets}/>
+            <NetworkTopologyGraph isDark={isDark} assets={showDemo ? demoAssets : enrichedAssets}/>
           </div>
 
           {/* Recent Alerts */}
@@ -1782,65 +1808,150 @@ export default function App() {
   const reconnectTimeoutRef = useRef<any>(null);
 
   const triggerSimulatedThreat = useCallback(() => {
-    const threatPool = [
-      {
-        sev: "critical",
-        msg: "🚨 Unauthorized Modbus Write code 6 issued against PLC-01 (Conveyor)!",
-        desc: "An unexpected Modbus command attempted to modify holding register 40012 (Conveyor Speed Control) from unauthorized IP 192.168.1.145.",
-        time: "Just now",
-        target: "PLC-01 Conveyor"
-      },
-      {
-        sev: "critical",
-        msg: "⚠️ OpenPLC buffer overflow payload signature detected on PLC-04!",
-        desc: "Intrusion Detection System (IDS) captured a malformed TCP packet on port 5020 containing a stack exhaustion payload matching CVE-2021-31664.",
-        time: "Just now",
-        target: "PLC-04 Safety Controller"
-      },
-      {
-        sev: "high",
-        msg: "🔒 External IP port sweep detected on Schneider PLC-02!",
-        desc: "Multiple rapid connection requests observed on Modbus port 502 originating from public subnet WAN. Possible pre-exploitation scanning.",
-        time: "Just now",
-        target: "PLC-02 Packaging"
-      },
-      {
-        sev: "medium",
-        msg: "📡 Unsolicited SNMP community string polling on WAGO PLC-03!",
-        desc: "A polling scan using the default community string 'public' was executed against WAGO controller port 161.",
-        time: "Just now",
-        target: "PLC-03 Robotic Assembly"
-      }
-    ];
+    const actionType = Math.random(); // 0-0.4: Vulnerability, 0.4-0.7: Device Added, 0.7-1.0: Device Inactive
 
-    const randomThreat = threatPool[Math.floor(Math.random() * threatPool.length)];
-    const newAlert = {
-      ...randomThreat,
-      id: "alert-" + Date.now(),
-      timestamp: new Date()
-    };
+    if (actionType < 0.4) {
+      // PATH A: Standard Vulnerability Alert
+      const threatPool = [
+        {
+          sev: "critical",
+          msg: "🚨 Unauthorized Modbus Write code 6 issued against PLC-01 (Conveyor)!",
+          desc: "An unexpected Modbus command attempted to modify holding register 40012 (Conveyor Speed Control) from unauthorized IP 192.168.1.145.",
+          time: "Just now",
+          target: "PLC-01 Conveyor"
+        },
+        {
+          sev: "critical",
+          msg: "⚠️ OpenPLC buffer overflow payload signature detected on PLC-04!",
+          desc: "Intrusion Detection System (IDS) captured a malformed TCP packet on port 5020 containing a stack exhaustion payload matching CVE-2021-31664.",
+          time: "Just now",
+          target: "PLC-04 Safety Controller"
+        },
+        {
+          sev: "high",
+          msg: "🔒 External IP port sweep detected on Schneider PLC-02!",
+          desc: "Multiple rapid connection requests observed on Modbus port 502 originating from public subnet WAN. Possible pre-exploitation scanning.",
+          time: "Just now",
+          target: "PLC-02 Packaging"
+        },
+        {
+          sev: "medium",
+          msg: "📡 Unsolicited SNMP community string polling on WAGO PLC-03!",
+          desc: "A polling scan using the default community string 'public' was executed against WAGO controller port 161.",
+          time: "Just now",
+          target: "PLC-03 Robotic Assembly"
+        }
+      ];
 
-    // Show toast notification
-    setActiveToast(newAlert);
-    setTimeout(() => setActiveToast(null), 6000);
+      const randomThreat = threatPool[Math.floor(Math.random() * threatPool.length)];
+      const newAlert = {
+        ...randomThreat,
+        id: "alert-" + Date.now(),
+        timestamp: new Date()
+      };
 
-    // Append to live vulnerabilities list
-    setVulnerabilities(prev => {
-      const newFinding = {
-        id: "finding-realtime-" + Date.now(),
-        asset_id: randomThreat.target.includes("PLC-01") ? "asset-001" : randomThreat.target.includes("PLC-02") ? "asset-002" : randomThreat.target.includes("PLC-03") ? "asset-003" : "asset-004",
-        finding_type: "realtime_alert",
-        severity: randomThreat.sev === "critical" ? "Critical" : randomThreat.sev === "high" ? "High" : "Medium",
-        title: randomThreat.msg,
-        description: randomThreat.desc,
-        evidence: "Realtime IDS Packet Capture trigger.",
-        cve: randomThreat.msg.includes("CVE-2021-31664") ? "CVE-2021-31664" : "LIVE-ALERT",
-        cvss_score: randomThreat.sev === "critical" ? 9.8 : 7.5,
+      // Show toast notification
+      setActiveToast(newAlert);
+      setTimeout(() => setActiveToast(null), 6000);
+
+      // Append to live vulnerabilities list
+      setVulnerabilities(prev => {
+        const newFinding = {
+          id: "finding-realtime-" + Date.now(),
+          asset_id: randomThreat.target.includes("PLC-01") ? "asset-001" : randomThreat.target.includes("PLC-02") ? "asset-002" : randomThreat.target.includes("PLC-03") ? "asset-003" : "asset-004",
+          finding_type: "realtime_alert",
+          severity: randomThreat.sev === "critical" ? "Critical" : randomThreat.sev === "high" ? "High" : "Medium",
+          title: randomThreat.msg,
+          description: randomThreat.desc,
+          evidence: "Realtime IDS Packet Capture trigger.",
+          cve: randomThreat.msg.includes("CVE-2021-31664") ? "CVE-2021-31664" : "LIVE-ALERT",
+          cvss_score: randomThreat.sev === "critical" ? 9.8 : 7.5,
+          last_seen: new Date().toISOString()
+        };
+        return [newFinding, ...prev];
+      });
+    } 
+    else if (actionType < 0.7) {
+      // PATH B: Rogue Device Added
+      const rogueIp = "192.168.1.99";
+      const newRogueDevice = {
+        id: "asset-rogue-" + Date.now(),
+        hostname: "unauthorized-laptop-99",
+        ip: rogueIp,
+        vendor: "Apple Inc.",
+        model: "MacBook Air",
+        firmware_version: "macOS 14.5",
+        protocols: ["HTTP", "TCP-SSH"],
+        status: "active",
+        criticality: "Critical",
+        ports: [22, 80],
         last_seen: new Date().toISOString()
       };
-      return [newFinding, ...prev];
-    });
 
+      // Add to discovered and enriched list if not already there
+      setDiscoveredDevices(prev => {
+        if (prev.some(d => d.ip === rogueIp)) return prev;
+        return [...prev, newRogueDevice];
+      });
+      setEnrichedAssets(prev => {
+        if (prev.some(d => d.ip === rogueIp)) return prev;
+        return [...prev, newRogueDevice];
+      });
+
+      const newAlert = {
+        sev: "critical",
+        msg: "🚨 Rogue Asset Added: Unauthorized terminal connected to OT-ZONE-A!",
+        desc: `New active host detected on local subnet: ${newRogueDevice.hostname} (${rogueIp}). The device is scanning Modbus TCP endpoints.`,
+        time: "Just now",
+        target: "Network Segment A"
+      };
+
+      setActiveToast(newAlert);
+      setTimeout(() => setActiveToast(null), 6000);
+    } 
+    else {
+      // PATH C: Device Inactive (PLC-04 or PLC-01 goes offline due to crash)
+      const targets = [
+        { id: "asset-004", name: "PLC-04 Safety Controller", desc: "Safety control loops interrupted. Device is unresponsive on ports 502/5020." },
+        { id: "asset-001", name: "PLC-01 Conveyor", desc: "Conveyor transport loop halted. Communication timeout detected." }
+      ];
+      const target = targets[Math.floor(Math.random() * targets.length)];
+
+      let modified = false;
+
+      setDiscoveredDevices(prev => {
+        return prev.map(d => {
+          if (d.id === target.id) {
+            modified = true;
+            return { ...d, status: "inactive" };
+          }
+          return d;
+        });
+      });
+
+      setEnrichedAssets(prev => {
+        return prev.map(a => {
+          if (a.id === target.id) {
+            modified = true;
+            return { ...a, status: "inactive" };
+          }
+          return a;
+        });
+      });
+
+      if (modified) {
+        const newAlert = {
+          sev: "critical",
+          msg: `⚠️ Device Offline: ${target.name} has become INACTIVE!`,
+          desc: `${target.name} crashed or was disconnected from network. ${target.desc}`,
+          time: "Just now",
+          target: target.name
+        };
+
+        setActiveToast(newAlert);
+        setTimeout(() => setActiveToast(null), 6000);
+      }
+    }
   }, []);
 
   useEffect(() => {
@@ -1984,8 +2095,29 @@ export default function App() {
     setCurrentPage("chat");
     setIsTyping(true);
 
-    if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
-      wsRef.current.send(JSON.stringify({ message: query }));
+    const socket = wsRef.current;
+    console.log("WebSocket send triggered. ReadyState:", socket ? socket.readyState : "null");
+
+    if (socket && socket.readyState === WebSocket.OPEN) {
+      socket.send(JSON.stringify({ message: query }));
+    } else if (socket && socket.readyState === WebSocket.CONNECTING) {
+      console.log("WebSocket is connecting... Waiting to send message.");
+      // Wait for it to open and then send
+      const checkInterval = setInterval(() => {
+        if (socket.readyState === WebSocket.OPEN) {
+          clearInterval(checkInterval);
+          socket.send(JSON.stringify({ message: query }));
+        } else if (socket.readyState !== WebSocket.CONNECTING) {
+          clearInterval(checkInterval);
+          setMessages(p => [...p, {
+            id: Date.now().toString(),
+            role: "assistant",
+            content: "⚠️ **The backend service connection failed.**\n\nPlease launch the FastAPI server using `python backend/main.py` and then click the *API Offline (Retry)* button to reconnect.",
+            timestamp: new Date()
+          }]);
+          setIsTyping(false);
+        }
+      }, 200);
     } else {
       setTimeout(() => {
         setMessages(p => [...p, {
@@ -2099,7 +2231,7 @@ export default function App() {
                 <Menu className="w-4 h-4"/>
               </button>
               <div className="flex items-center gap-2.5">
-                <ShieldAlert className="w-4 h-4 text-blue-400 flex-shrink-0"/>
+                <img src={vajraLogo} alt="Vajra OT Logo" className="w-5 h-5 rounded object-cover flex-shrink-0" />
                 <span className="text-sm font-semibold text-foreground hidden sm:block">OT Security Assessment Console</span>
                 <span className="text-sm font-semibold text-foreground sm:hidden">Vajra OT</span>
               </div>

@@ -48,6 +48,54 @@ class RecommendationAgent:
             "downtime_required": False,
             "safety_considerations": "Test carefully to avoid blocking legitimate control operations"
         },
+        "unsigned_firmware": {
+            "action": "Enforce Signed Firmware Policy",
+            "steps": [
+                "Verify if firmware write-protection toggle/switch is physically enabled on the device",
+                "Apply password protection to programming/engineering ports",
+                "Request signed firmware path upgrade options from the vendor",
+                "Deploy network firewall access lists to block unauthorized downloads to the controller"
+            ],
+            "tools_needed": ["Engineering software", "Industrial firewall"],
+            "downtime_required": False,
+            "safety_considerations": "Coordinate security policy parameters with vendor support."
+        },
+        "keyswitch_bypass": {
+            "action": "Lock Key Switch in RUN Mode",
+            "steps": [
+                "Physically inspect the PLC keyswitch state and set it to 'RUN'",
+                "Remove physical key to prevent operational tamper",
+                "Configure controller security password to restrict remote STOP/START command execution",
+                "Audit logic changes periodically via program checksum verify checks"
+            ],
+            "tools_needed": ["Physical key access", "PLC Programming Suite"],
+            "downtime_required": False,
+            "safety_considerations": "Keep in RUN mode during operations; switch to TERM only during authorized maintenance windows."
+        },
+        "cleartext_management": {
+            "action": "Disable Cleartext Legacy Ports",
+            "steps": [
+                "Access device system configuration console",
+                "Deactivate Telnet (port 23) and FTP (port 21) listeners",
+                "Enable secure cryptographic SSH (port 22) or HTTPS (port 443) services instead",
+                "Update engineering documentation to specify secure SSH console connection"
+            ],
+            "tools_needed": ["Device management console", "SSH certificate keygen"],
+            "downtime_required": False,
+            "safety_considerations": "Confirm all engineering terminals have secure SSH clients installed before disabling Telnet."
+        },
+        "dos_exhaustion": {
+            "action": "Configure Rate Limiting & TCP Keepalives",
+            "steps": [
+                "Configure local switch/firewall to limit concurrent TCP sessions on port 502/5020",
+                "Enable TCP Keep-Alive parameters on the PLC CPU configuration settings",
+                "Configure short idle connection timeout threshold to prune stale sockets",
+                "Deploy intrusion detection signatures for SYN flood patterns"
+            ],
+            "tools_needed": ["Network switch/firewall manager", "PLC parameter settings"],
+            "downtime_required": False,
+            "safety_considerations": "Adjust timeouts carefully to ensure SCADA polling cycles remain uninterrupted."
+        },
         "cve_match": {
             "action": "Apply Security Patch or Firmware Upgrade",
             "steps": [

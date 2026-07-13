@@ -89,8 +89,22 @@ async def chat(websocket: WebSocket):
     logger.info("Session %s connected", session_id)
 
     planner = Planner()
-
+    
     try:
+        # Send initial testbed detection status
+        if planner.testbed_available:
+            await websocket.send_json({
+                "type": "status",
+                "agent": "Testbed Detector",
+                "message": "✅ Real OT testbed detected - live scanning enabled"
+            })
+        else:
+            await websocket.send_json({
+                "type": "status",
+                "agent": "Testbed Detector",
+                "message": "⚠️ No physical testbed detected - using simulated OT network fallback"
+            })
+
         # Welcome banner
         await websocket.send_json({
             "type": "chunk",

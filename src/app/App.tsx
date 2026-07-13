@@ -1140,23 +1140,53 @@ function WelcomeState({ onSend }: { onSend: (q: string, t: ResponseType) => void
 
 // ─── Asset Topology Page ──────────────────────────────────────────────────────
 
-function TopologyPage() {
+function TopologyPage({ assets }: { assets?: any[] }) {
+  const items = assets || [];
+  
+  // Group assets into zones dynamically
   const zones = [
-    { zone: "OT-ZONE-A", label: "Field Control Zone",  color: "#EF4444", devices: ["SIMATIC S7-1500 PLC","ControlLogix 5580","SEL 751 Feeder Relay"] },
-    { zone: "OT-ZONE-B", label: "Supervision Zone",    color: "#F97316", devices: ["SIMATIC HMI KTP900"]                                             },
-    { zone: "OT-ZONE-C", label: "Process Zone",        color: "#EAB308", devices: ["DeltaV DCS Controller"]                                          },
-    { zone: "DMZ",        label: "Demilitarised Zone",  color: "#3B82F6", devices: ["PI Data Historian"]                                              },
+    { zone: "OT-ZONE-A", label: "Field Control Zone",  color: "#EF4444", devices: [] as string[] },
+    { zone: "OT-ZONE-B", label: "Supervision Zone",    color: "#F97316", devices: [] as string[] },
+    { zone: "OT-ZONE-C", label: "Process Zone",        color: "#EAB308", devices: [] as string[] },
+    { zone: "DMZ",        label: "Demilitarised Zone",  color: "#3B82F6", devices: [] as string[] },
   ];
+
+  if (items.length === 0) {
+    zones[0].devices = ["SIMATIC S7-1500 PLC", "ControlLogix 5580", "SEL 751 Feeder Relay"];
+    zones[1].devices = ["SIMATIC HMI KTP900"];
+    zones[2].devices = ["DeltaV DCS Controller"];
+    zones[3].devices = ["PI Data Historian"];
+  } else {
+    items.forEach(a => {
+      const type = (a.device_type || "").toLowerCase();
+      const role = (a.functional_role || "").toLowerCase();
+      const name = a.hostname || a.id;
+      const label = `${a.vendor || ""} ${a.model || ""} (${name})`.trim();
+      
+      if (type.includes("hmi") || role.includes("hmi")) {
+        zones[1].devices.push(label);
+      } else if (type.includes("dcs") || role.includes("dcs")) {
+        zones[2].devices.push(label);
+      } else if (type.includes("historian") || type.includes("scada") || type.includes("server") || type.includes("honeypot") || role.includes("deception")) {
+        zones[3].devices.push(label);
+      } else {
+        zones[0].devices.push(label);
+      }
+    });
+  }
+
+  const deviceCount = items.length > 0 ? items.length : 6;
+
   return (
     <div className="flex-1 overflow-y-auto p-6">
       <div className="max-w-4xl mx-auto space-y-5">
         <div>
           <h2 className="text-lg font-bold text-foreground">Asset Topology</h2>
-          <p className="text-sm text-muted-foreground mt-1">Network zone map · ICS Test Environment · {DISCOVERY_DEVICES.length} devices across {zones.length} zones</p>
+          <p className="text-sm text-muted-foreground mt-1">Network zone map · ICS Test Environment · {deviceCount} devices across {zones.length} zones</p>
         </div>
         {/* Summary stats */}
         <div className="grid grid-cols-4 gap-3">
-          {[{l:"Total Devices",n:47,c:"#3B82F6"},{l:"Online",n:45,c:"#10B981"},{l:"Offline",n:2,c:"#EF4444"},{l:"Zones",n:4,c:"#8B5CF6"}].map(s => (
+          {[{l:"Total Devices",n:deviceCount,c:"#3B82F6"},{l:"Online",n:deviceCount,c:"#10B981"},{l:"Offline",n:0,c:"#EF4444"},{l:"Zones",n:4,c:"#8B5CF6"}].map(s => (
             <div key={s.l} className="bg-card border border-border rounded-xl p-4 text-center">
               <p className="text-2xl font-bold" style={{ color: s.c, fontFamily: "JetBrains Mono,monospace" }}>{s.n}</p>
               <p className="text-[11px] text-muted-foreground mt-1">{s.l}</p>
@@ -1189,27 +1219,63 @@ function TopologyPage() {
 
 // ─── Vulnerability Database Page ──────────────────────────────────────────────
 
-function VulnDbPage() {
+function VulnDbPage({ findings, assets }: { findings?: any[]; assets?: any[] }) {
+  const items = findings || [];
+  const assetsMap = new Map((assets || []).map(a => [a.id, a]));
+
+  const getSummary = () => {
+    if (items.length === 0) {
+      return [
+        { label: "Critical", count: 3, color: "#EF4444" }, { label: "High",   count: 7,  color: "#F97316" },
+        { label: "Medium",   count: 12, color: "#EAB308" }, { label: "Low",    count: 8,  color: "#3B82F6" },
+      ];
+    }
+    return [
+      { label: "Critical", count: items.filter(f => f.severity === "Critical").length, color: "#EF4444" },
+      { label: "High",     count: items.filter(f => f.severity === "High").length,     color: "#F97316" },
+      { label: "Medium",   count: items.filter(f => f.severity === "Medium").length,   color: "#EAB308" },
+      { label: "Low",      count: items.filter(f => f.severity === "Low").length,      color: "#3B82F6" },
+    ];
+  };
+
+  const mappedFindings = items.length > 0 ? items.map(f => {
+    const asset = assetsMap.get(f.asset_id);
+    const assetName = asset ? (asset.hostname || asset.id) : f.asset_id;
+    const assetVendorModel = asset ? `${asset.vendor} ${asset.model}` : "Unknown Device";
+    return {
+      cve: f.cve || "N/A",
+      sev: (f.severity || "medium").toLowerCase(),
+      cvss: f.cvss_score || (f.severity === "Critical" ? 9.8 : f.severity === "High" ? 8.2 : 5.0),
+      device: `${assetName} (${assetVendorModel})`,
+      title: f.title,
+      desc: f.description,
+      eta: f.estimated_fix_hours ? f.estimated_fix_hours + "h" : "4h"
+    };
+  }) : VULNS;
+
+  const summary = getSummary();
+  const count = items.length > 0 ? items.length : 30;
+
   return (
     <div className="flex-1 overflow-y-auto p-6">
       <div className="max-w-4xl mx-auto space-y-5">
         <div className="flex items-start justify-between">
           <div>
             <h2 className="text-lg font-bold text-foreground">Vulnerability Database</h2>
-            <p className="text-sm text-muted-foreground mt-1">30 findings · ICS Test Environment · Last scan: 14 min ago</p>
+            <p className="text-sm text-muted-foreground mt-1">{count} findings · ICS Test Environment</p>
           </div>
         </div>
         <div className="grid grid-cols-4 gap-3">
-          {[{l:"Critical",n:3,c:"#EF4444"},{l:"High",n:7,c:"#F97316"},{l:"Medium",n:12,c:"#EAB308"},{l:"Low",n:8,c:"#3B82F6"}].map(s => (
-            <div key={s.l} className="bg-card border border-border rounded-xl p-4 text-center">
-              <p className="text-2xl font-bold" style={{ color: s.c, fontFamily: "JetBrains Mono,monospace" }}>{s.n}</p>
-              <p className="text-[11px] text-muted-foreground mt-1">{s.l}</p>
+          {summary.map(s => (
+            <div key={s.label} className="bg-card border border-border rounded-xl p-4 text-center">
+              <p className="text-2xl font-bold" style={{ color: s.color, fontFamily: "JetBrains Mono,monospace" }}>{s.count}</p>
+              <p className="text-[11px] text-muted-foreground mt-1">{s.label}</p>
             </div>
           ))}
         </div>
         <div className="space-y-2">
-          {VULNS.map((v, i) => (
-            <motion.div key={v.cve} initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.06 }}
+          {mappedFindings.map((v, i) => (
+            <motion.div key={v.cve + i} initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.06 }}
               className={`bg-card border rounded-xl p-4 space-y-2 ${v.sev === "critical" ? "border-red-500/30" : v.sev === "high" ? "border-orange-500/25" : "border-border"}`}>
               <div className="flex items-start justify-between gap-3">
                 <div className="flex items-center gap-2 flex-wrap">
@@ -1271,7 +1337,7 @@ const NODE_ICONS: Record<string, string> = {
   relay: "RTU", hmi: "HMI", dcs: "DCS", server: "SRV",
 };
 
-function NetworkTopologyGraph({ isDark }: { isDark: boolean }) {
+function NetworkTopologyGraph({ isDark, assets }: { isDark: boolean; assets?: any[] }) {
   const [hovered, setHovered] = useState<string | null>(null);
   const nodeFill   = isDark ? "#101C2E" : "#FFFFFF";
   const labelFill  = isDark ? "#CBD5E1" : "#334155";
@@ -1279,6 +1345,33 @@ function NetworkTopologyGraph({ isDark }: { isDark: boolean }) {
   const gridStroke = isDark ? "rgba(59,130,246,0.07)" : "rgba(59,130,246,0.09)";
 
   function getNode(id: string) { return TOPO_NODES.find(n => n.id === id)!; }
+
+  const nodes = TOPO_NODES.map(n => {
+    if (!assets) return n;
+    
+    // Attempt to match asset to topology node
+    let matchedAsset = null;
+    if (n.id === "plc1") {
+      matchedAsset = assets.find(a => (a.hostname || "").includes("conveyor") || a.vendor === "Siemens");
+    } else if (n.id === "plc2") {
+      matchedAsset = assets.find(a => (a.hostname || "").includes("packaging") || a.vendor === "Schneider Electric");
+    } else if (n.id === "relay") {
+      matchedAsset = assets.find(a => (a.hostname || "").includes("assembly") || a.vendor === "WAGO");
+    } else if (n.id === "hmi") {
+      matchedAsset = assets.find(a => (a.hostname || "").includes("safety") || a.vendor === "Raspberry Pi");
+    } else if (n.id === "dcs") {
+      matchedAsset = assets.find(a => (a.hostname || "").includes("honeypot") || a.vendor === "Conpot");
+    }
+    
+    if (matchedAsset) {
+      return {
+        ...n,
+        label: matchedAsset.model || n.label,
+        sub: matchedAsset.criticality ? matchedAsset.criticality.toUpperCase() : n.sub,
+      };
+    }
+    return n;
+  });
 
   return (
     <div className="w-full rounded-2xl border border-border overflow-hidden bg-card shadow-sm">
@@ -1358,7 +1451,7 @@ function NetworkTopologyGraph({ isDark }: { isDark: boolean }) {
           })}
 
           {/* Nodes */}
-          {TOPO_NODES.map(n => {
+          {nodes.map(n => {
             const isHov = hovered === n.id;
             return (
               <g key={n.id} style={{ cursor: "pointer" }}
@@ -1401,13 +1494,65 @@ function NetworkTopologyGraph({ isDark }: { isDark: boolean }) {
 
 // ─── Dashboard Page ───────────────────────────────────────────────────────────
 
-function DashboardPage({ isDark }: { isDark: boolean }) {
+function DashboardPage({ 
+  isDark, discoveredDevices, enrichedAssets, vulnerabilities 
+}: { 
+  isDark: boolean; 
+  discoveredDevices?: any[]; 
+  enrichedAssets?: any[]; 
+  vulnerabilities?: any[];
+}) {
+  const assetCount = discoveredDevices && discoveredDevices.length > 0 ? discoveredDevices.length : 47;
+  const vulnCount = vulnerabilities && vulnerabilities.length > 0 ? vulnerabilities.length : 30;
+  const criticalCount = vulnerabilities && vulnerabilities.length > 0 ? vulnerabilities.filter(f => f.severity === "Critical").length : 3;
+
+  const getProtoCount = () => {
+    if (!enrichedAssets || enrichedAssets.length === 0) return 8;
+    return Array.from(new Set(enrichedAssets.flatMap(a => a.protocols || []))).length;
+  };
+
   const kpis = [
-    { label: "Total Assets",   value: "47",  delta: "+3 today",  color: "#3B82F6", icon: Cpu       },
-    { label: "Vulnerabilities",value: "30",  delta: "3 critical", color: "#EF4444", icon: ShieldAlert},
-    { label: "Active Protocols",value: "8",  delta: "6 insecure", color: "#F97316", icon: WifiIcon  },
+    { label: "Total Assets",   value: assetCount.toString(),  delta: discoveredDevices && discoveredDevices.length > 0 ? "Live scan" : "+3 today",  color: "#3B82F6", icon: Cpu       },
+    { label: "Vulnerabilities",value: vulnCount.toString(),  delta: vulnerabilities && vulnerabilities.length > 0 ? `${criticalCount} critical` : "3 critical", color: "#EF4444", icon: ShieldAlert},
+    { label: "Active Protocols",value: getProtoCount().toString(),  delta: enrichedAssets && enrichedAssets.length > 0 ? "Parsed" : "6 insecure", color: "#F97316", icon: WifiIcon  },
     { label: "Network Zones",  value: "4",   delta: "All online", color: "#10B981", icon: Network   },
   ];
+
+  const getAlerts = () => {
+    if (!vulnerabilities || vulnerabilities.length === 0) return alerts;
+    return vulnerabilities.map(v => {
+      return {
+        sev: (v.severity || "medium").toLowerCase(),
+        msg: `${v.cve || "CVE-2026-LIVE"} — ${v.title}`,
+        time: "Just now"
+      };
+    });
+  };
+
+  const getProtocolRisk = () => {
+    if (!enrichedAssets || enrichedAssets.length === 0) return protocolRisk;
+    
+    const protocolMap: Record<string, any> = {};
+    enrichedAssets.forEach(a => {
+      const protos = a.protocols || (a.ports ? [a.ports.join(", ")] : []);
+      protos.forEach((p: string) => {
+        if (!protocolMap[p]) {
+          protocolMap[p] = { name: p, count: 0 };
+        }
+        protocolMap[p].count += 1;
+      });
+    });
+
+    return Object.keys(protocolMap).map(p => {
+      const risk = p.includes("Modbus") || p.includes("S7") ? "critical" : p.includes("SNMP") ? "medium" : "low";
+      const pct = risk === "critical" ? 88 : risk === "high" ? 74 : risk === "medium" ? 48 : 18;
+      return {
+        name: p,
+        risk: risk,
+        pct: pct
+      };
+    });
+  };
 
   const alerts = [
     { sev: "critical", msg: "CVE-2023-44193 — RCE on S7-1500 PLC",        time: "2m ago"  },
@@ -1430,6 +1575,9 @@ function DashboardPage({ isDark }: { isDark: boolean }) {
     critical: "#EF4444", high: "#F97316", medium: "#EAB308", low: "#10B981",
   };
 
+  const displayAlerts = getAlerts();
+  const displayProtocolRisk = getProtocolRisk();
+
   return (
     <div className="flex-1 overflow-y-auto">
       <div className="max-w-6xl mx-auto px-6 py-6 space-y-6">
@@ -1438,15 +1586,17 @@ function DashboardPage({ isDark }: { isDark: boolean }) {
         <div className="flex items-start justify-between gap-4 flex-wrap">
           <div>
             <h2 className="text-xl font-bold text-foreground tracking-tight">Security Overview</h2>
-            <p className="text-sm text-muted-foreground mt-1">ICS Test Environment · Last scan 14 min ago · {new Date().toLocaleDateString("en-GB", { weekday:"long", day:"numeric", month:"long" })}</p>
+            <p className="text-sm text-muted-foreground mt-1">ICS Test Environment · {vulnerabilities && vulnerabilities.length > 0 ? "Scan complete" : "Real-time monitor"} · {new Date().toLocaleDateString("en-GB", { weekday:"long", day:"numeric", month:"long" })}</p>
           </div>
           <div className="flex items-center gap-2">
             <span className="flex items-center gap-1.5 text-[12px] px-3 py-1.5 rounded-full bg-green-500/10 text-green-500 border border-green-500/25 font-medium">
               <span className="w-1.5 h-1.5 rounded-full bg-green-500 animate-pulse"/>Live Monitoring
             </span>
-            <span className="flex items-center gap-1.5 text-[12px] px-3 py-1.5 rounded-full bg-red-500/10 text-red-500 border border-red-500/25 font-medium">
-              <span className="w-1.5 h-1.5 rounded-full bg-red-500"/>3 Critical
-            </span>
+            {criticalCount > 0 && (
+              <span className="flex items-center gap-1.5 text-[12px] px-3 py-1.5 rounded-full bg-red-500/10 text-red-500 border border-red-500/25 font-medium">
+                <span className="w-1.5 h-1.5 rounded-full bg-red-500"/>{criticalCount} Critical
+              </span>
+            )}
           </div>
         </div>
 
@@ -1477,29 +1627,29 @@ function DashboardPage({ isDark }: { isDark: boolean }) {
         {/* Topology + Alerts row */}
         <div className="grid grid-cols-1 xl:grid-cols-3 gap-4">
           <div className="xl:col-span-2">
-            <NetworkTopologyGraph isDark={isDark}/>
+            <NetworkTopologyGraph isDark={isDark} assets={enrichedAssets}/>
           </div>
 
           {/* Recent Alerts */}
           <div className="flex flex-col rounded-2xl border border-border bg-card overflow-hidden shadow-sm">
             <div className="px-5 py-3.5 border-b border-border flex items-center justify-between">
               <p className="text-sm font-semibold text-foreground">Recent Alerts</p>
-              <span className="text-[11px] px-2 py-0.5 rounded-full bg-red-500/10 text-red-400 border border-red-500/25">{alerts.length} active</span>
+              <span className="text-[11px] px-2 py-0.5 rounded-full bg-red-500/10 text-red-400 border border-red-500/25">{displayAlerts.length} active</span>
             </div>
-            <div className="flex-1 divide-y divide-border overflow-y-auto">
-              {alerts.map((a, i) => (
+            <div className="flex-1 divide-y divide-border overflow-y-auto max-h-[400px]">
+              {displayAlerts.map((a, i) => (
                 <motion.div key={i} initial={{ opacity: 0, x: 8 }} animate={{ opacity: 1, x: 0 }}
                   transition={{ delay: 0.08 + i * 0.06 }}
                   className="px-4 py-3 hover:bg-secondary/50 transition-colors">
                   <div className="flex items-start gap-2.5">
                     <span className="w-1.5 h-1.5 rounded-full mt-1.5 flex-shrink-0"
-                      style={{ background: riskColor[a.sev] }}/>
+                      style={{ background: riskColor[a.sev] || "#3B82F6" }}/>
                     <div className="flex-1 min-w-0">
                       <p className="text-[12px] text-foreground/85 leading-snug">{a.msg}</p>
                       <p className="text-[10px] text-muted-foreground mt-1">{a.time}</p>
                     </div>
                     <span className="text-[10px] px-1.5 py-0.5 rounded border flex-shrink-0 font-semibold"
-                      style={{ color: riskColor[a.sev], borderColor: `${riskColor[a.sev]}35`, background: `${riskColor[a.sev]}10` }}>
+                      style={{ color: riskColor[a.sev] || "#3B82F6", borderColor: `${riskColor[a.sev] || "#3B82F6"}35`, background: `${riskColor[a.sev] || "#3B82F6"}10` }}>
                       {a.sev.toUpperCase().slice(0,4)}
                     </span>
                   </div>
@@ -1513,10 +1663,10 @@ function DashboardPage({ isDark }: { isDark: boolean }) {
         <div className="bg-card border border-border rounded-2xl p-5 shadow-sm">
           <div className="flex items-center justify-between mb-4">
             <p className="text-sm font-semibold text-foreground">Protocol Risk Exposure</p>
-            <span className="text-[11px] text-muted-foreground">8 protocols detected</span>
+            <span className="text-[11px] text-muted-foreground">{getProtoCount()} protocols detected</span>
           </div>
           <div className="space-y-3">
-            {protocolRisk.map((p, i) => (
+            {displayProtocolRisk.map((p, i) => (
               <motion.div key={p.name} initial={{ opacity: 0, scaleX: 0 }} animate={{ opacity: 1, scaleX: 1 }}
                 transition={{ delay: 0.15 + i * 0.07, ease: "easeOut" }}
                 className="flex items-center gap-4">
@@ -1526,12 +1676,12 @@ function DashboardPage({ isDark }: { isDark: boolean }) {
                   <motion.div className="h-full rounded-full"
                     initial={{ width: 0 }} animate={{ width: `${p.pct}%` }}
                     transition={{ delay: 0.2 + i * 0.07, duration: 0.7, ease: "easeOut" }}
-                    style={{ background: riskColor[p.risk] }}/>
+                    style={{ background: riskColor[p.risk] || "#3B82F6" }}/>
                 </div>
                 <span className="w-8 text-right text-[11px] font-mono text-muted-foreground flex-shrink-0"
                   style={{ fontFamily: "JetBrains Mono,monospace" }}>{p.pct}%</span>
                 <span className="text-[10px] px-2 py-0.5 rounded border font-semibold w-16 text-center flex-shrink-0"
-                  style={{ color: riskColor[p.risk], borderColor: `${riskColor[p.risk]}35`, background: `${riskColor[p.risk]}10` }}>
+                  style={{ color: riskColor[p.risk] || "#3B82F6", borderColor: `${riskColor[p.risk] || "#3B82F6"}35`, background: `${riskColor[p.risk] || "#3B82F6"}10` }}>
                   {p.risk.toUpperCase().slice(0,4)}
                 </span>
               </motion.div>
@@ -1617,21 +1767,182 @@ export default function App() {
   const [rightPanel,    setRightPanel]    = useState<RightPanelItem | null>(null);
   const [activeConvId,  setActiveConvId]  = useState<string | null>(null);
 
-  const send = useCallback((query: string, type?: ResponseType) => {
-    const t = type ?? detectIntent(query);
+  // Live states from the backend
+  const [discoveredDevices, setDiscoveredDevices] = useState<any[]>([]);
+  const [enrichedAssets,    setEnrichedAssets]    = useState<any[]>([]);
+  const [vulnerabilities,   setVulnerabilities]   = useState<any[]>([]);
+  const [recommendations,   setRecommendations]   = useState<any[]>([]);
+
+  // WebSocket reference
+  const wsRef = useRef<WebSocket | null>(null);
+  const reconnectTimeoutRef = useRef<any>(null);
+
+  const applyEventToMessage = useCallback((msg: any, event: any) => {
+    switch (event.type) {
+      case "status":
+        if (!msg.statusLogs) msg.statusLogs = [];
+        msg.statusLogs = [...msg.statusLogs, { agent: event.agent, message: event.message, time: new Date().toLocaleTimeString() }];
+        break;
+      case "chunk":
+        msg.content += event.text;
+        break;
+      case "auth_request":
+        msg.content = event.message || msg.content;
+        msg.authRequest = true;
+        break;
+      case "device_cards":
+        msg.responseType = "discovery";
+        msg.devices = event.devices;
+        setDiscoveredDevices(event.devices);
+        break;
+      case "device_functionality_cards":
+        msg.responseType = "assets";
+        msg.assets = event.devices;
+        setEnrichedAssets(event.devices);
+        break;
+      case "vulnerability_cards":
+        msg.responseType = "vulnerabilities";
+        msg.findings = event.findings;
+        setVulnerabilities(event.findings);
+        break;
+      case "recommendation_cards":
+        msg.responseType = "recommendations";
+        msg.recommendations = event.recommendations;
+        setRecommendations(event.recommendations);
+        break;
+      default:
+        console.warn("Unknown event type:", event.type);
+    }
+  }, []);
+
+  const handleIncomingEvent = useCallback((eventData: any) => {
+    setMessages(prev => {
+      const lastMsg = prev[prev.length - 1];
+      if (!lastMsg || lastMsg.role === "user") {
+        setIsTyping(false);
+        const newAssistantMsg = {
+          id: "assistant-" + Date.now(),
+          role: "assistant",
+          content: "",
+          timestamp: new Date(),
+          isNew: true,
+          statusLogs: [],
+          responseType: undefined,
+          devices: undefined,
+          assets: undefined,
+          findings: undefined,
+          recommendations: undefined,
+          authRequest: false
+        };
+        applyEventToMessage(newAssistantMsg, eventData);
+        return [...prev, newAssistantMsg];
+      }
+      if (lastMsg.role === "assistant") {
+        const updatedMsg = { ...lastMsg, isNew: false };
+        applyEventToMessage(updatedMsg, eventData);
+        return [...prev.slice(0, -1), updatedMsg];
+      }
+      return prev;
+    });
+  }, [applyEventToMessage]);
+
+  const connectWS = useCallback(() => {
+    if (wsRef.current && (wsRef.current.readyState === WebSocket.CONNECTING || wsRef.current.readyState === WebSocket.OPEN)) {
+      return;
+    }
+    console.log("Connecting to WebSocket backend...");
+    const socket = new WebSocket("ws://127.0.0.1:8000/api/v1/chat");
+    wsRef.current = socket;
+
+    socket.onopen = () => {
+      console.log("WebSocket connection established");
+      setApiOnline(true);
+      if (reconnectTimeoutRef.current) {
+        clearTimeout(reconnectTimeoutRef.current);
+        reconnectTimeoutRef.current = null;
+      }
+    };
+
+    socket.onclose = () => {
+      console.log("WebSocket connection closed");
+      setApiOnline(false);
+      if (!reconnectTimeoutRef.current) {
+        reconnectTimeoutRef.current = setTimeout(() => {
+          reconnectTimeoutRef.current = null;
+          connectWS();
+        }, 4000);
+      }
+    };
+
+    socket.onerror = () => {
+      setApiOnline(false);
+    };
+
+    socket.onmessage = (event) => {
+      try {
+        const data = JSON.parse(event.data);
+        handleIncomingEvent(data);
+      } catch (err) {
+        console.error("Failed to parse socket message", err);
+      }
+    };
+  }, [handleIncomingEvent]);
+
+  useEffect(() => {
+    connectWS();
+    return () => {
+      if (wsRef.current) {
+        wsRef.current.close();
+      }
+      if (reconnectTimeoutRef.current) {
+        clearTimeout(reconnectTimeoutRef.current);
+      }
+    };
+  }, [connectWS]);
+
+  const send = useCallback((query: string) => {
     setMessages(p => [...p, { id: Date.now().toString(), role: "user", content: query, timestamp: new Date() }]);
     setCurrentPage("chat");
     setIsTyping(true);
-    setTimeout(() => {
-      setMessages(p => [...p, {
-        id: (Date.now() + 1).toString(), role: "assistant",
-        content: RESPONSE_TEXT[t],
-        responseType: t === "text" ? undefined : t,
-        timestamp: new Date(),
-        isNew: true,
-      }]);
-      setIsTyping(false);
-    }, 900 + Math.random() * 400);
+
+    if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
+      wsRef.current.send(JSON.stringify({ message: query }));
+    } else {
+      setTimeout(() => {
+        setMessages(p => [...p, {
+          id: Date.now().toString(),
+          role: "assistant",
+          content: "⚠️ **The backend service is currently offline.**\n\nPlease launch the FastAPI server using `python backend/main.py` and then click the *API Offline (Retry)* button in the top header to reconnect.",
+          timestamp: new Date()
+        }]);
+        setIsTyping(false);
+      }, 900);
+    }
+  }, []);
+
+  const handleAuthResponse = useCallback((response: string) => {
+    setMessages(p => [...p, {
+      id: "user-auth-" + Date.now(),
+      role: "user",
+      content: response === "y" ? "Approve Scan" : "Deny Scan",
+      timestamp: new Date()
+    }]);
+
+    setMessages(p => {
+      const copy = [...p];
+      for (let i = copy.length - 1; i >= 0; i--) {
+        if (copy[i].role === "assistant" && (copy[i] as any).authRequest) {
+          copy[i] = { ...copy[i], authRequest: false };
+          break;
+        }
+      }
+      return copy;
+    });
+
+    setIsTyping(true);
+    if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
+      wsRef.current.send(JSON.stringify({ message: response }));
+    }
   }, []);
 
   function newChat() {
@@ -1640,6 +1951,18 @@ export default function App() {
     setCurrentPage("chat");
     setMobileSidebar(false);
     setRightPanel(null);
+    
+    // Clear live session data on new chat reset
+    setDiscoveredDevices([]);
+    setEnrichedAssets([]);
+    setVulnerabilities([]);
+    setRecommendations([]);
+    
+    // Reconnect to backend to start a fresh Planner session
+    if (wsRef.current) {
+      wsRef.current.close();
+    }
+    connectWS();
   }
 
   const sbProps = {
@@ -1702,12 +2025,12 @@ export default function App() {
                 <span className="text-sm font-semibold text-foreground sm:hidden">Vajra OT</span>
               </div>
               <div className="flex-1"/>
-              {/* API status badge — click to toggle */}
-              <button onClick={() => setApiOnline(v => !v)}
+              {/* API status badge — click to toggle / retry */}
+              <button onClick={() => { if (!apiOnline) connectWS(); }}
                 className={`flex items-center gap-1.5 text-[12px] px-3 py-1.5 rounded-full border font-medium transition-all ${
                   apiOnline
-                    ? "bg-green-500/10 text-green-400 border-green-500/30"
-                    : "bg-red-500/10 text-red-400 border-red-500/30"
+                    ? "bg-green-500/10 text-green-400 border-green-500/30 cursor-default"
+                    : "bg-red-500/10 text-red-400 border-red-500/30 hover:bg-red-500/20 cursor-pointer"
                 }`}>
                 <span className={`w-1.5 h-1.5 rounded-full flex-shrink-0 ${apiOnline ? "bg-green-400 animate-pulse" : "bg-red-400"}`}/>
                 {apiOnline ? "API Connected" : "API Offline (Retry)"}
@@ -1725,25 +2048,30 @@ export default function App() {
                   {currentPage === "dashboard" && (
                     <motion.div key="dashboard" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.18 }}
                       className="flex-1 flex flex-col overflow-hidden">
-                      <DashboardPage isDark={isDark}/>
+                      <DashboardPage 
+                        isDark={isDark} 
+                        discoveredDevices={discoveredDevices} 
+                        enrichedAssets={enrichedAssets} 
+                        vulnerabilities={vulnerabilities}
+                      />
                     </motion.div>
                   )}
                   {currentPage === "chat" && (
                     <motion.div key="chat" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.18 }}
                       className="flex-1 flex flex-col overflow-hidden">
-                      <ChatArea messages={messages} isTyping={isTyping} onSend={send}/>
+                      <ChatArea messages={messages} isTyping={isTyping} onSend={send} onAuthResponse={handleAuthResponse}/>
                     </motion.div>
                   )}
                   {currentPage === "topology" && (
                     <motion.div key="topology" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.18 }}
                       className="flex-1 flex flex-col overflow-hidden">
-                      <TopologyPage/>
+                      <TopologyPage assets={enrichedAssets}/>
                     </motion.div>
                   )}
                   {currentPage === "vulndb" && (
                     <motion.div key="vulndb" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.18 }}
                       className="flex-1 flex flex-col overflow-hidden">
-                      <VulnDbPage/>
+                      <VulnDbPage findings={vulnerabilities} assets={enrichedAssets}/>
                     </motion.div>
                   )}
                 </AnimatePresence>

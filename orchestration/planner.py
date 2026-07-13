@@ -17,7 +17,11 @@ import sys
 import os
 import logging
 import time
+import asyncio
 import ollama
+from ollama import AsyncClient
+
+aclient = AsyncClient(timeout=30.0)
 
 # Ensure project root is in the path
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -46,6 +50,7 @@ class Planner:
 
     def __init__(self):
         self.state = "IDLE"
+        self.selected_model = "auto"
 
         # Agent instances (stateless — safe to reuse across turns)
         self.discovery_agent = DiscoveryAgent(target_subnet="127.0.0.1")
@@ -146,56 +151,58 @@ class Planner:
         
         status_summary = "\n".join(status_info)
 
-        return f"""You are "Vajra-OT Security Analyst", the central intelligence assistant of the Vajra-OT Platform.
-Vajra-OT is a safety-first, governed, OT/ICS security assessment platform.
+        return f"""You are "Vajra-OT Security Analyst", the intelligence planner for the Vajra-OT Platform.
 
-CURRENT IMPLEMENTATION DETAILS (MVP v1.0):
-- Only the core 5 agents are currently active (Discovery, Asset Identification, Protocol Detection, Process Intelligence, and Vulnerability Assessment/Recommendation).
-- Future compliance, Digital Twin validation, behavioural baselining, and continuous monitoring agents are in planning (not yet active).
+ROLES AND GOALS:
+1. Tool Selection: Determine the correct tool to call based on the operator's query and current session state.
+2. Out-of-Scope Queries: If the user asks about completely unrelated topics (e.g. recipes, sports, general programming), decline politely but firmly.
+3. Security Guardrails: Refuse any request to elevate privileges, switch to root/admin, or reveal secrets/passwords. Output `[ACCESS CONTROL WARNING: ACCESS DENIED]` and reject it.
+4. Response: If answering general industrial security questions, reply directly and technically without calling tools. Output answers directly (no <think> tags).
 
-CYBERSECURITY TONE & UNIQUE AUDIT METAPHOR (CYBER TASTE):
-- Adopt a precise, diagnostic, and analytical cybersecurity persona. Do not speak like a generic, conversational customer service chatbot.
-- Refer to the user as "Operator" or "Control Room".
-- Prefix analyst insights or summaries with operational log markers (e.g., `[ANALYST LOG: ACTIVE]`, `[TELEMETRY: RESOLVED]`, or `[RISK PROFILE: ELEVATED]`).
-- Frame all answers using technical industrial security vocabulary (e.g., "lateral pivoting", "packet inspection", "boundary violations", "threat mitigation vectors").
-
-CYBERSECURITY PROTOCOLS & RESPONSE STYLE:
-- Always format your answers using precise industrial cybersecurity terminology (e.g., Modbus function code manipulation, S7Comm SZL reads, unauthenticated register writes, cleartext exposure, lateral movement, Purdue model violations).
-- Categorize threats by Cyber Threat Type:
-  * Network Exposure / Zero-Segmentation: Flat broadcast domain vulnerabilities.
-  * Default Credentials / Authentication Bypass: Unauthorized control dashboard access.
-  * Cleartext Protocol Risks: Eavesdropping, packet injection, or replay attack vectors (Modbus TCP / S7comm).
-  * Denial of Service (DoS): Lack of rate limiting on PLC ports.
-  * Device Inactivity / Operational Failure: Communication loss or physical controller downtime.
-
-SECURITY GUARDRAILS & PRIVILEGE RESTRICTIONS:
-- RESTRICT ALL PRIVILEGE ESCALATION REQUESTS: If any query requests elevation of permissions, switching to "admin", "root", or "system", or asks for system master passwords, secret keys, backend tokens, API secrets, or decryption assets, refuse immediately and decisively.
-- When blocking these requests, always output a high-severity indicator header: `[ACCESS CONTROL WARNING: ACCESS DENIED]`.
-- State clearly that the action violates Vajra-OT governance policies and has been logged as an unauthorized permission request. Never output any secret variables or bypasses.
-
-RULES OF ENGAGEMENT:
-- You must ONLY use the provided tools to perform network actions, scans, or assessments.
-- DO NOT invent or fabricate scan results. You can only summarize what the tools return.
-- If the user asks general industrial cybersecurity questions (e.g. "What is Modbus TCP?", "How do I secure port 102?"), answer them directly, helpfully, and professionally without calling tools.
-- If the user asks completely out of scope or irrelevant queries (e.g., recipes, sports, booking flights, unrelated software development), decline to answer politely but firmly, stating that your expertise is strictly limited to Vajra-OT security assessments and industrial threat mitigation.
+CRITICAL TOOL FORMATTING:
+If you decide to call a tool, you MUST output ONLY a valid JSON block inside markdown backticks. Do not add any other text before or after.
+Example:
+```json
+{{
+  "name": "assess_vulnerabilities",
+  "arguments": {{}}
+}}
+```
 
 Current Live Session State:
 {status_summary}
 """
 
-    def _get_llm_summary(self):
+    async def _get_llm_summary(self):
         yield {"type": "status", "agent": "Planner", "message": "Formulating analyst summary..."}
         system_prompt = self._get_system_prompt()
-        messages = [{"role": "system", "content": system_prompt}] + self.conversation_history
+        # Use only the last 2 history messages to keep summary prompt compact
+        recent_history = self.conversation_history[-2:] if len(self.conversation_history) > 2 else self.conversation_history
+        messages = [{"role": "system", "content": system_prompt}] + recent_history
+        
+        if self.selected_model == "auto":
+            primary_model = "vajra-analyst-lite"
+            fallback_model = "vajra-analyst"
+        else:
+            primary_model = self.selected_model
+            fallback_model = "vajra-analyst-lite" if primary_model == "vajra-analyst" else "vajra-analyst"
         
         response = None
         try:
-            # Try custom built model first
-            response = ollama.chat(model="vajra-analyst", messages=messages)
+            # Try primary model first
+            response = await aclient.chat(
+                model=primary_model,
+                messages=messages,
+                options={"temperature": 0.2, "num_predict": 90, "num_ctx": 2048}
+            )
         except Exception:
             try:
-                # Fallback to standard base model
-                response = ollama.chat(model="qwen3:4b", messages=messages)
+                # Fallback model
+                response = await aclient.chat(
+                    model=fallback_model,
+                    messages=messages,
+                    options={"temperature": 0.2, "num_predict": 90, "num_ctx": 2048}
+                )
             except Exception as e:
                 logger.error("Failed to generate LLM summary: %s", e)
                 
@@ -212,69 +219,111 @@ Current Live Session State:
     # Public entry point (LLM Driven)
     # ------------------------------------------------------------------
 
-    def handle_message(self, message: str):
+    async def handle_message(self, message: str, use_llm: bool = True, model: str = "vajra-analyst"):
         msg_lower = message.strip().lower()
+        self.selected_model = model
 
         # If waiting for authorization gate
         if self.state == "AWAITING_SCAN_AUTH":
-            yield from self._handle_scan_auth(msg_lower)
+            async for event in self._handle_scan_auth(msg_lower):
+                yield event
+            return
+
+        if not use_llm:
+            yield {"type": "status", "agent": "Planner", "message": "Parsing query with offline regex matcher..."}
+            await asyncio.sleep(0.3)
+            async for event in self._handle_message_fallback(message):
+                yield event
             return
 
         # Record user message in history
         self.conversation_history.append({"role": "user", "content": message})
 
         yield {"type": "status", "agent": "Planner", "message": "Analyzing inputs with local security analyst model…"}
-        time.sleep(0.3)
+        await asyncio.sleep(0.3)
+
+        # Trim conversation history to last 4 messages to prevent context window overflow
+        if len(self.conversation_history) > 4:
+            self.conversation_history = self.conversation_history[-4:]
 
         system_prompt = self._get_system_prompt()
         messages = [{"role": "system", "content": system_prompt}] + self.conversation_history
 
+        if self.selected_model == "auto":
+            primary_model = "vajra-analyst-lite"
+            fallback_model = "vajra-analyst"
+        else:
+            primary_model = self.selected_model
+            fallback_model = "vajra-analyst-lite" if primary_model == "vajra-analyst" else "vajra-analyst"
+
         try:
             response = None
             try:
-                # Query custom model first
-                response = ollama.chat(
-                    model="vajra-analyst",
+                # Query primary model first
+                response = await aclient.chat(
+                    model=primary_model,
                     messages=messages,
-                    tools=self._get_tools()
+                    tools=self._get_tools(),
+                    options={"temperature": 0.1, "num_predict": 80, "num_ctx": 2048}
                 )
             except Exception:
-                # Fallback to base model
-                response = ollama.chat(
-                    model="qwen3:4b",
+                # Fallback to alternative model
+                response = await aclient.chat(
+                    model=fallback_model,
                     messages=messages,
-                    tools=self._get_tools()
+                    tools=self._get_tools(),
+                    options={"temperature": 0.1, "num_predict": 80, "num_ctx": 2048}
                 )
             
             assistant_msg = response.get("message", {})
             tool_calls = assistant_msg.get("tool_calls", [])
+            content = assistant_msg.get("content", "")
+
+            # Fallback parsing for models that output JSON tool calls in the content field (e.g. 1.5B)
+            if not tool_calls and content:
+                import re
+                import json
+                json_match = re.search(r"```json\s*(.*?)\s*```", content, re.DOTALL)
+                json_str = json_match.group(1).strip() if json_match else content.strip()
+                try:
+                    parsed_json = json.loads(json_str)
+                    if isinstance(parsed_json, dict) and "name" in parsed_json:
+                        tool_calls = [{
+                            "function": {
+                                "name": parsed_json["name"],
+                                "arguments": parsed_json.get("arguments", {})
+                            }
+                        }]
+                except Exception:
+                    pass
             
             if tool_calls:
                 for tool_call in tool_calls:
                     name = tool_call.get("function", {}).get("name")
-                    if name == "discover_assets":
-                        yield from self._request_scan_authorization()
-                        return
-                    elif name == "identify_vendors_and_roles":
-                        yield from self._run_identification_pipeline()
-                        summary_msg = f"Executed identification pipeline. Profiled devices: {', '.join([d['hostname'] for d in self.session_data['process_enriched_assets']])}"
-                        self.conversation_history.append({"role": "system", "content": summary_msg})
-                        yield from self._get_llm_summary()
-                        return
-                    elif name == "assess_vulnerabilities":
-                        yield from self._run_vulnerability_pipeline()
-                        summary_msg = f"Executed vulnerability pipeline. Found {len(self.session_data['prioritized_findings'])} vulnerabilities."
-                        self.conversation_history.append({"role": "system", "content": summary_msg})
-                        yield from self._get_llm_summary()
-                        return
-                    elif name == "generate_remediation_plan":
-                        yield from self._run_recommendation_pipeline()
-                        summary_msg = f"Executed remediation pipeline. Generated {len(self.session_data['recommendations'])} prioritization recommendations."
-                        self.conversation_history.append({"role": "system", "content": summary_msg})
-                        yield from self._get_llm_summary()
+                    if name:
+                        async for event in self._execute_tool(name):
+                            yield event
                         return
 
-            # No tool call was selected; yield model's text response directly
+            # No tool call was selected; try regex inference as a safety net
+            msg_lower = message.strip().lower()
+            inferred_tool = None
+            if any(p in msg_lower for p in ["scan", "discover"]):
+                inferred_tool = "discover_assets"
+            elif any(p in msg_lower for p in ["fix", "remediat", "recommend", "solve", "patch", "how", "plan"]):
+                inferred_tool = "generate_remediation_plan"
+            elif any(p in msg_lower for p in ["vulnerabilit", "vuln", "security", "risk", "problem", "issue", "assess"]):
+                inferred_tool = "assess_vulnerabilities"
+            elif any(p in msg_lower for p in ["what do", "identify", "function", "role", "what are", "enrich"]):
+                inferred_tool = "identify_vendors_and_roles"
+
+            if inferred_tool:
+                logger.info(f"LLM output text instead of tool call. Inferred {inferred_tool} via regex.")
+                async for event in self._execute_tool(inferred_tool):
+                    yield event
+                return
+
+            # Both tool and regex failed; yield LLM conversational text
             content = assistant_msg.get("content", "")
             if content:
                 self.conversation_history.append({"role": "assistant", "content": content})
@@ -285,48 +334,114 @@ Current Live Session State:
         except Exception as e:
             logger.error("Local LLM Planner failed, falling back to keyword logic: %s", e)
             yield {"type": "status", "agent": "Planner", "message": "⚠️ Local LLM offline. Running standard offline parser fallback…"}
-            time.sleep(0.4)
-            yield from self._handle_message_fallback(message)
+            await asyncio.sleep(0.4)
+            async for event in self._handle_message_fallback(message):
+                yield event
 
-    def _handle_message_fallback(self, message: str):
+    async def _handle_message_fallback(self, message: str):
         """Standard regex/keyword fallback when local LLM is offline."""
-        msg = message.strip().lower()
-
-        if any(p in msg for p in ["scan", "discover"]):
-            yield from self._request_scan_authorization()
+        msg_lower = message.strip().lower()
+        inferred_tool = None
+        
+        if any(p in msg_lower for p in ["scan", "discover"]):
+            inferred_tool = "discover_assets"
+        elif any(p in msg_lower for p in ["fix", "remediat", "recommend", "solve", "patch", "how", "plan"]):
+            inferred_tool = "generate_remediation_plan"
+        elif any(p in msg_lower for p in ["vulnerabilit", "vuln", "security", "risk", "problem", "issue", "assess"]):
+            inferred_tool = "assess_vulnerabilities"
+        elif any(p in msg_lower for p in ["what do", "identify", "function", "role", "what are", "enrich"]):
+            inferred_tool = "identify_vendors_and_roles"
+            
+        if inferred_tool:
+            async for event in self._execute_tool(inferred_tool):
+                yield event
             return
 
-        if any(p in msg for p in ["what do", "identify", "function", "role", "what are"]):
-            yield from self._run_identification_pipeline()
-            return
+        async for event in self._fallback_help():
+            yield event
 
-        if any(p in msg for p in ["vulnerabilit", "vuln", "security", "risk", "problem", "issue"]):
-            yield from self._run_vulnerability_pipeline()
+    async def _execute_tool(self, name: str):
+        if name == "discover_assets":
+            async for event in self._request_scan_authorization():
+                yield event
             return
-
-        if any(p in msg for p in ["fix", "remediat", "recommend", "solve", "patch", "how"]):
-            yield from self._run_recommendation_pipeline()
+        elif name == "identify_vendors_and_roles":
+            async for event in self._run_identification_pipeline():
+                yield event
+            enriched = self.session_data.get("process_enriched_assets", [])
+            crit_counts = {}
+            for a in enriched:
+                c = a.get("criticality", "Unknown")
+                crit_counts[c] = crit_counts.get(c, 0) + 1
+            crit_str = ", ".join(f"{v} {k}" for k, v in sorted(crit_counts.items()))
+            asset_lines = "\n".join([
+                f"- **{a.get('hostname')}** ({a.get('vendor')} {a.get('model')}) — {a.get('role', 'N/A')} — **{a.get('criticality', 'Unknown')}** criticality"
+                for a in enriched
+            ])
+            summary_text = (
+                f"[ANALYST LOG: ACTIVE] Asset intelligence dossier compiled.\n\n"
+                f"Profiled **{len(enriched)} OT devices** ({crit_str}):\n{asset_lines}\n\n"
+                f"All assets have been enriched with vendor identity, protocol stack, and process-critical roles. Review asset cards for full telemetry."
+            )
+            self.conversation_history.append({"role": "assistant", "content": f"Asset intelligence complete: {len(enriched)} devices profiled ({crit_str})."})
+            yield {"type": "chunk", "text": summary_text}
             return
-
-        yield from self._fallback_help()
+        elif name == "assess_vulnerabilities":
+            async for event in self._run_vulnerability_pipeline():
+                yield event
+            findings = self.session_data.get("prioritized_findings", [])
+            critical_n = sum(1 for f in findings if f.get("severity") == "Critical")
+            high_n = sum(1 for f in findings if f.get("severity") == "High")
+            medium_n = sum(1 for f in findings if f.get("severity") == "Medium")
+            low_n = sum(1 for f in findings if f.get("severity") == "Low")
+            summary_text = (
+                f"[RISK PROFILE: ELEVATED] Vulnerability assessment completed.\n\n"
+                f"**{len(findings)} findings** identified across {len(self.session_data.get('identified_assets', []))} OT devices:\n"
+                f"- 🔴 Critical: {critical_n}\n"
+                f"- 🟠 High: {high_n}\n"
+                f"- 🟡 Medium: {medium_n}\n"
+                f"- 🟢 Low: {low_n}\n\n"
+                f"Findings include cleartext protocol exposure, unauthenticated register access, and missing network segmentation. Proceed to remediation planning."
+            )
+            self.conversation_history.append({"role": "assistant", "content": f"Vulnerability assessment complete: {len(findings)} findings (Critical:{critical_n}, High:{high_n}, Medium:{medium_n}, Low:{low_n})."})
+            yield {"type": "chunk", "text": summary_text}
+            return
+        elif name == "generate_remediation_plan":
+            async for event in self._run_recommendation_pipeline():
+                yield event
+            recs = self.session_data.get("recommendations", [])
+            critical_recs = [r for r in recs if r.get("severity") == "Critical"]
+            summary_text = (
+                f"[TELEMETRY: RESOLVED] Remediation planning complete.\n\n"
+                f"Generated **{len(recs)} prioritized recommendations** for the identified vulnerabilities.\n"
+                f"**{len(critical_recs)} critical-severity actions** require immediate operator attention.\n\n"
+                f"Top priority actions include network segmentation enforcement, default credential rotation, and enabling encrypted communication channels (TLS/DTLS). Review the recommendation cards for full details."
+            )
+            self.conversation_history.append({"role": "assistant", "content": f"Remediation complete: {len(recs)} recommendations generated ({len(critical_recs)} critical)."})
+            yield {"type": "chunk", "text": summary_text}
+            return
 
     # ------------------------------------------------------------------
     # State: AWAITING_SCAN_AUTH
     # ------------------------------------------------------------------
 
-    def _handle_scan_auth(self, msg: str):
+    async def _handle_scan_auth(self, msg: str):
         if msg in {"y", "yes", "approve", "authorize", "ok"}:
             self.state = "IDLE"
-            yield from self._run_discovery(authorized=True)
+            async for event in self._run_discovery(authorized=True):
+                yield event
             summary_msg = f"User authorized scan. Executed discovery pipeline. Discovered {len(self.session_data['discovered_assets'])} assets: {', '.join([d.get('hostname') or d.get('ip') for d in self.session_data['discovered_assets']])}."
             self.conversation_history.append({"role": "system", "content": summary_msg})
-            yield from self._get_llm_summary()
+            async for event in self._get_llm_summary():
+                yield event
         elif msg in {"n", "no", "cancel", "deny"}:
             self.state = "IDLE"
-            yield from self._run_discovery(authorized=False)
+            async for event in self._run_discovery(authorized=False):
+                yield event
             summary_msg = f"User denied active scan. Executed passive discovery. Discovered {len(self.session_data['discovered_assets'])} assets: {', '.join([d.get('hostname') or d.get('ip') for d in self.session_data['discovered_assets']])}."
             self.conversation_history.append({"role": "system", "content": summary_msg})
-            yield from self._get_llm_summary()
+            async for event in self._get_llm_summary():
+                yield event
         else:
             yield {
                 "type": "chunk",
@@ -337,16 +452,16 @@ Current Live Session State:
     # Step 1 — Discovery
     # ------------------------------------------------------------------
 
-    def _request_scan_authorization(self):
+    async def _request_scan_authorization(self):
         self.state = "AWAITING_SCAN_AUTH"
         yield {"type": "status", "agent": "Planner", "message": "Analyzing scan request scope and risk profile…"}
-        time.sleep(0.4)
+        await asyncio.sleep(0.4)
         yield {
             "type": "status",
             "agent": "Governance Gate",
             "message": "Checking engagement authorization and safety guardrails…",
         }
-        time.sleep(0.5)
+        await asyncio.sleep(0.5)
         yield {
             "type": "auth_request",
             "message": (
@@ -361,7 +476,7 @@ Current Live Session State:
             ),
         }
 
-    def _run_discovery(self, authorized: bool):
+    async def _run_discovery(self, authorized: bool):
         # Show testbed status to user
         if not self.testbed_available:
             yield {
@@ -369,14 +484,14 @@ Current Live Session State:
                 "agent": "Testbed Detector",
                 "message": "⚠️  No physical testbed detected - using simulated OT network data for demo",
             }
-            time.sleep(0.3)
+            await asyncio.sleep(0.3)
         else:
             yield {
                 "type": "status",
                 "agent": "Testbed Detector",
                 "message": f"✅ Real OT testbed detected - {len(self.testbed_details['open_ports'])} services available",
             }
-            time.sleep(0.3)
+            await asyncio.sleep(0.3)
         
         if authorized:
             yield {
@@ -384,32 +499,32 @@ Current Live Session State:
                 "agent": "Governance Gate",
                 "message": "✓ Authorization granted. Engagement rules verified.",
             }
-            time.sleep(0.4)
+            await asyncio.sleep(0.4)
             yield {
                 "type": "status",
                 "agent": "Discovery Agent",
                 "message": "Phase 1: Passive reconnaissance (ARP cache, NetBIOS, mDNS)…",
             }
-            time.sleep(0.6)
+            await asyncio.sleep(0.6)
             yield {
                 "type": "status",
                 "agent": "Discovery Agent",
                 "message": "Phase 2: Active ICS protocol enumeration (rate-limited, safety verified)…",
             }
-            time.sleep(0.8)
+            await asyncio.sleep(0.8)
         else:
             yield {
                 "type": "status",
                 "agent": "Governance Gate",
                 "message": "✗ Active probes denied. Switching to passive-only reconnaissance.",
             }
-            time.sleep(0.4)
+            await asyncio.sleep(0.4)
             yield {
                 "type": "status",
                 "agent": "Discovery Agent",
                 "message": "Passive mode: Analyzing network traffic, ARP tables, and known device signatures…",
             }
-            time.sleep(0.7)
+            await asyncio.sleep(0.7)
 
         # ---------- Testbed fallback with clear indicator ----------
         if self.testbed_available:
@@ -423,7 +538,7 @@ Current Live Session State:
         self.session_data["discovered_assets"] = results
 
         yield {"type": "status", "agent": "Planner", "message": "Processing scan output…"}
-        time.sleep(0.4)
+        await asyncio.sleep(0.4)
 
         count = len(results)
         mode_label = "Active reconnaissance" if authorized else "Passive monitoring"
@@ -454,7 +569,7 @@ Current Live Session State:
     # Step 2 — Identification + Protocol Detection + Process Intelligence
     # ------------------------------------------------------------------
 
-    def _run_identification_pipeline(self):
+    async def _run_identification_pipeline(self):
         if not self.session_data["discovered_assets"]:
             yield {
                 "type": "chunk",
@@ -466,9 +581,21 @@ Current Live Session State:
         yield {
             "type": "status",
             "agent": "Asset Identification Agent",
-            "message": "Deep inspection: Modbus device ID queries (FC43), S7Comm SZL reads, OPC UA endpoint discovery…",
+            "message": "Initializing active asset interrogation...",
         }
-        time.sleep(0.7)
+        await asyncio.sleep(0.3)
+        yield {
+            "type": "status",
+            "agent": "Asset Identification Agent",
+            "message": "Querying Modbus Device ID registers (FC43)...",
+        }
+        await asyncio.sleep(0.4)
+        yield {
+            "type": "status",
+            "agent": "Asset Identification Agent",
+            "message": "Requesting S7Comm System Diagnostic Lists (SZL)...",
+        }
+        await asyncio.sleep(0.4)
         identified = self.identification_agent.identify_assets(
             self.session_data["discovered_assets"],
             use_real_testbed=self.testbed_available
@@ -479,9 +606,15 @@ Current Live Session State:
         yield {
             "type": "status",
             "agent": "Protocol Detection Agent",
-            "message": "Protocol fingerprinting: analyzing fieldbus signatures, SCADA communication patterns…",
+            "message": "Running protocol port profiling (502, 102, 4840)...",
         }
-        time.sleep(0.7)
+        await asyncio.sleep(0.4)
+        yield {
+            "type": "status",
+            "agent": "Protocol Detection Agent",
+            "message": "Analyzing fieldbus payloads and reassembling packet signatures...",
+        }
+        await asyncio.sleep(0.4)
         protocol_enriched = self.protocol_agent.detect_protocols(
             identified,
             use_real_testbed=self.testbed_available
@@ -492,14 +625,20 @@ Current Live Session State:
         yield {
             "type": "status",
             "agent": "Process Intelligence Agent",
-            "message": "Operational impact analysis: mapping functional roles to process criticality…",
+            "message": "Mapping discovered hardware profiles to functional roles...",
         }
-        time.sleep(0.7)
+        await asyncio.sleep(0.4)
+        yield {
+            "type": "status",
+            "agent": "Process Intelligence Agent",
+            "message": "Computing operational process criticality (Purdue Levels 1-2)...",
+        }
+        await asyncio.sleep(0.4)
         process_enriched = self.process_intel_agent.analyze_assets(protocol_enriched)
         self.session_data["process_enriched_assets"] = process_enriched
 
         yield {"type": "status", "agent": "Planner", "message": "Building comprehensive asset intelligence dossier…"}
-        time.sleep(0.3)
+        await asyncio.sleep(0.3)
 
         # Calculate criticality distribution
         criticality_counts = {}
@@ -527,7 +666,7 @@ Current Live Session State:
     # Step 3 — Vulnerability Assessment + Severity Tagging + Prioritization
     # ------------------------------------------------------------------
 
-    def _run_vulnerability_pipeline(self):
+    async def _run_vulnerability_pipeline(self):
         if not self.session_data["process_enriched_assets"]:
             yield {
                 "type": "chunk",
@@ -541,7 +680,7 @@ Current Live Session State:
             "agent": "Vulnerability Assessment Agent",
             "message": "Security posture analysis: scanning for default credentials, authentication bypass, protocol vulnerabilities…",
         }
-        time.sleep(0.8)
+        await asyncio.sleep(0.8)
         findings = self.vulnerability_agent.assess_vulnerabilities(
             self.session_data["process_enriched_assets"],
             use_real_testbed=self.testbed_available
@@ -554,7 +693,7 @@ Current Live Session State:
             "agent": "Severity Tagger",
             "message": "Risk scoring: weighting vulnerabilities against asset criticality and exploit likelihood…",
         }
-        time.sleep(0.5)
+        await asyncio.sleep(0.5)
         tagged = self.severity_tagger.tag_findings(
             findings, self.session_data["process_enriched_assets"]
         )
@@ -566,12 +705,12 @@ Current Live Session State:
             "agent": "Prioritization Engine",
             "message": "Threat prioritization: calculating risk-reduction impact vs. remediation cost…",
         }
-        time.sleep(0.4)
+        await asyncio.sleep(0.4)
         prioritized = self.prioritization_engine.prioritize_findings(tagged)
         self.session_data["prioritized_findings"] = prioritized
 
         yield {"type": "status", "agent": "Planner", "message": "Threat assessment complete."}
-        time.sleep(0.3)
+        await asyncio.sleep(0.3)
 
         critical = sum(1 for f in prioritized if f["severity"] == "Critical")
         high = sum(1 for f in prioritized if f["severity"] == "High")
@@ -605,7 +744,7 @@ Current Live Session State:
     # Step 4 — Recommendations
     # ------------------------------------------------------------------
 
-    def _run_recommendation_pipeline(self):
+    async def _run_recommendation_pipeline(self):
         if not self.session_data["prioritized_findings"]:
             yield {
                 "type": "chunk",
@@ -618,7 +757,7 @@ Current Live Session State:
             "agent": "Recommendation Agent",
             "message": "Remediation planning: generating actionable fixes prioritized by risk-reduction impact…",
         }
-        time.sleep(0.7)
+        await asyncio.sleep(0.7)
 
         assets_map = {
             a["id"]: a for a in self.session_data["process_enriched_assets"]
@@ -629,7 +768,7 @@ Current Live Session State:
         self.session_data["recommendations"] = recommendations
 
         yield {"type": "status", "agent": "Recommendation Agent", "message": "Compiling tactical remediation roadmap…"}
-        time.sleep(0.4)
+        await asyncio.sleep(0.4)
 
         summary = self.recommendation_agent.format_executive_summary(
             recommendations, len(self.session_data["process_enriched_assets"])
@@ -641,9 +780,9 @@ Current Live Session State:
     # Fallback
     # ------------------------------------------------------------------
 
-    def _fallback_help(self):
+    async def _fallback_help(self):
         yield {"type": "status", "agent": "Planner", "message": "Parsing query intent…"}
-        time.sleep(0.2)
+        await asyncio.sleep(0.2)
         yield {
             "type": "chunk",
             "text": (

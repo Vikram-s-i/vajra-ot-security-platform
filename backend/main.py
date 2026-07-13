@@ -9,6 +9,7 @@ Exposes:
 
 import json
 import logging
+import asyncio
 import uuid
 import sys
 import os
@@ -89,6 +90,7 @@ async def chat(websocket: WebSocket):
     logger.info("Session %s connected", session_id)
 
     planner = Planner()
+    active_process_task = None
     
     try:
         # Send initial testbed detection status
@@ -117,7 +119,7 @@ async def chat(websocket: WebSocket):
                 "2. **Asset Intelligence** — Profile devices, protocols, functional roles\n"
                 "3. **Vulnerability Assessment** — Identify exploitable weaknesses\n"
                 "4. **Remediation Planning** — Risk-ranked fixes with safety considerations\n\n"
-                "**Ready to begin?** Ask me to **scan your OT network** for comprehensive asset discovery."
+                "**Ready to begin?** Ask me to **scan your OT network** for comprehensive assessment."
             ),
         })
 
@@ -130,18 +132,33 @@ async def chat(websocket: WebSocket):
                     logger.info("Session %s synced with %d messages", session_id, len(payload.get("history", [])))
                     continue
                 user_msg = payload.get("message", "")
+                use_llm = payload.get("use_llm", True)
+                model = payload.get("model", "vajra-analyst")
             except (json.JSONDecodeError, AttributeError):
                 user_msg = raw
+                use_llm = True
+                model = "vajra-analyst"
 
-            logger.info("Session %s → %r", session_id, user_msg[:120])
+            logger.info("Session %s → %r (LLM: %s, Model: %s)", session_id, user_msg[:120], use_llm, model)
 
-            for event in planner.handle_message(user_msg):
-                await websocket.send_json(event)
+            async def process_msg():
+                async for event in planner.handle_message(user_msg, use_llm=use_llm, model=model):
+                    await websocket.send_json(event)
+
+            active_process_task = asyncio.create_task(process_msg())
+            await active_process_task
+            active_process_task = None
 
     except WebSocketDisconnect:
         logger.info("Session %s disconnected", session_id)
+        if active_process_task and not active_process_task.done():
+            logger.info("Session %s: Cancelling running LLM query task due to disconnect", session_id)
+            active_process_task.cancel()
     except Exception as exc:
         logger.error("Session %s error: %s", session_id, exc, exc_info=True)
+        if active_process_task and not active_process_task.done():
+            logger.info("Session %s: Cancelling running LLM query task due to error", session_id)
+            active_process_task.cancel()
         try:
             await websocket.close(code=1011)
         except Exception:

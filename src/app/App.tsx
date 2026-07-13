@@ -10,7 +10,7 @@ import {
   ChevronDown, Database, Terminal, Share2,
   Search, ThumbsUp, ThumbsDown, ShieldAlert,
   Zap, Plus, Pin, MessageSquare, Edit2, Trash2,
-  Gauge, Wifi as WifiIcon, FlaskConical, AlertOctagon,
+  Gauge, Wifi as WifiIcon, FlaskConical, AlertOctagon, Square, Bell, BellOff,
 } from "lucide-react";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -697,6 +697,7 @@ function RightPanel({ item, onClose }: { item: RightPanelItem; onClose: () => vo
 function MessageBubble({ msg, onAuthResponse }: { msg: Message & any; onAuthResponse?: (resp: string) => void }) {
   const { shown, done } = useStreamText(msg.content, msg.isNew === true);
   const [copied, setCopied] = useState(false);
+  const [logsExpanded, setLogsExpanded] = useState(true);
   function copy() { navigator.clipboard.writeText(msg.content); setCopied(true); setTimeout(() => setCopied(false), 2000); }
 
   /* User — right-aligned rounded pill */
@@ -723,18 +724,46 @@ function MessageBubble({ msg, onAuthResponse }: { msg: Message & any; onAuthResp
           <span className="text-[11px] text-muted-foreground">{msg.timestamp.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</span>
         </div>
         
-        {/* Render status logs if they exist and are running */}
+        {/* Render status logs if they exist */}
         {msg.statusLogs && msg.statusLogs.length > 0 && (
-          <div className="mb-3 p-2.5 rounded-lg bg-secondary/30 border border-border/40 text-[11px] font-mono text-muted-foreground/80 space-y-1 max-h-40 overflow-y-auto" style={{ fontFamily: "JetBrains Mono,monospace" }}>
-            <div className="text-[9px] font-bold text-amber-500/70 tracking-wider uppercase mb-1 flex items-center gap-1.5">
-              <Cpu className="w-3 h-3 animate-spin"/> Security Analyst Pipeline Log
-            </div>
-            {msg.statusLogs.map((log: any, idx: number) => (
-              <div key={idx} className="flex items-start gap-1">
-                <span className="text-primary/70">[{log.agent}]:</span>
-                <span>{log.message}</span>
+          <div className="mb-3 rounded-xl border border-border/50 bg-secondary/15 overflow-hidden shadow-sm transition-all duration-300 max-w-xl">
+            {/* Header toggle */}
+            <button
+              onClick={() => setLogsExpanded(!logsExpanded)}
+              className="w-full flex items-center justify-between px-3.5 py-2.5 hover:bg-secondary/30 transition-colors text-[11px] font-bold text-amber-500/80 cursor-pointer select-none"
+            >
+              <div className="flex items-center gap-2">
+                <Cpu className={`w-3.5 h-3.5 ${!done ? "animate-spin text-amber-500" : "text-emerald-500"}`} />
+                <span>
+                  {!done ? "Security Analyst Reasoning Process..." : "Reasoning steps completed"}
+                </span>
               </div>
-            ))}
+              <div className="flex items-center gap-1.5 text-muted-foreground font-mono text-[9px]">
+                <span>{msg.statusLogs.length} steps</span>
+                <ChevronDown className={`w-3.5 h-3.5 transition-transform duration-200 ${logsExpanded ? "rotate-180" : ""}`} />
+              </div>
+            </button>
+
+            {/* Steps list container */}
+            <AnimatePresence>
+              {logsExpanded && (
+                <motion.div
+                  initial={{ height: 0, opacity: 0 }}
+                  animate={{ height: "auto", opacity: 1 }}
+                  exit={{ height: 0, opacity: 0 }}
+                  transition={{ duration: 0.2 }}
+                  className="border-t border-border/30 px-3.5 py-2.5 bg-secondary/5 text-[10.5px] font-mono text-muted-foreground/80 space-y-1.5 max-h-48 overflow-y-auto"
+                  style={{ fontFamily: "JetBrains Mono, monospace" }}
+                >
+                  {msg.statusLogs.map((log: any, idx: number) => (
+                    <div key={idx} className="flex items-start gap-1.5 leading-relaxed">
+                      <span className="text-blue-400/90 font-bold">[{log.agent}]:</span>
+                      <span>{log.message}</span>
+                    </div>
+                  ))}
+                </motion.div>
+              )}
+            </AnimatePresence>
           </div>
         )}
 
@@ -1594,7 +1623,7 @@ function NetworkTopologyGraph({ isDark, assets }: { isDark: boolean; assets?: an
             {visibleEdges.map((e, i) => {
               const f = TOPO_NODES.find(n => n.id === e.from);
               const t = TOPO_NODES.find(n => n.id === e.to);
-              if (!f || !t) return null;
+              if (!f || !t || f.x == null || f.y == null || t.x == null || t.y == null) return null;
               return (
                 <linearGradient key={i} id={`eg${i}`} x1={f.x} y1={f.y} x2={t.x} y2={t.y} gradientUnits="userSpaceOnUse">
                   <stop offset="0%" stopColor={f.color} stopOpacity="0.5"/>
@@ -1620,7 +1649,7 @@ function NetworkTopologyGraph({ isDark, assets }: { isDark: boolean; assets?: an
           {visibleEdges.map((e, i) => {
             const f = TOPO_NODES.find(n => n.id === e.from);
             const t = TOPO_NODES.find(n => n.id === e.to);
-            if (!f || !t) return null;
+            if (!f || !t || f.x == null || f.y == null || t.x == null || t.y == null) return null;
             const isHov = hovered === e.from || hovered === e.to;
             const mx = (f.x + t.x) / 2; const my = (f.y + t.y) / 2;
             return (
@@ -1651,6 +1680,7 @@ function NetworkTopologyGraph({ isDark, assets }: { isDark: boolean; assets?: an
 
           {/* Nodes */}
           {visibleNodes.map(n => {
+            if (n.x == null || n.y == null || n.r == null) return null;
             const isHov = hovered === n.id;
             return (
               <g key={n.id} style={{ cursor: "pointer" }}
@@ -1909,6 +1939,20 @@ function DashboardPage({
   );
 }
 
+const MODELS = [
+  { value: "auto",               label: "Vajra Analyst Auto", desc: "Adaptive routing: fast parsing, deep reporting" },
+  { value: "vajra-analyst",      label: "Vajra Analyst Pro",  desc: "Deep reasoning 4B model for complex assessments" },
+  { value: "vajra-analyst-lite", label: "Vajra Analyst Lite", desc: "Fast CPU-optimized 1.5B model for standard queries" },
+  { value: "offline",            label: "Vajra Offline",      desc: "Instant regex-based parsing (no LLM latency)" }
+];
+
+const MODEL_LABELS: Record<string, string> = {
+  "vajra-analyst-lite": "Vajra Analyst Lite",
+  "vajra-analyst":      "Vajra Analyst Pro",
+  "auto":               "Vajra Analyst Auto",
+  "offline":            "Vajra Offline"
+};
+
 // ─── Chat Area ────────────────────────────────────────────────────────────────
 
 function ChatArea({ 
@@ -1919,7 +1963,10 @@ function ChatArea({
   discoveredDevices = [],
   enrichedAssets = [],
   vulnerabilities = [],
-  recommendations = []
+  recommendations = [],
+  selectedModel,
+  setSelectedModel,
+  onStop
 }: { 
   messages: Message[]; 
   isTyping: boolean; 
@@ -1929,8 +1976,12 @@ function ChatArea({
   enrichedAssets?: any[];
   vulnerabilities?: any[];
   recommendations?: any[];
+  selectedModel: string;
+  setSelectedModel: (val: string) => void;
+  onStop: () => void;
 }) {
   const [input, setInput] = useState("");
+  const [modelMenuOpen, setModelMenuOpen] = useState(false);
   const bottomRef = useRef<HTMLDivElement>(null);
   const taRef     = useRef<HTMLTextAreaElement>(null);
 
@@ -2037,11 +2088,73 @@ function ChatArea({
               placeholder="Describe assessment objective (e.g., 'scan OT network', 'assess vulnerabilities')"
               className="flex-1 bg-transparent text-sm resize-none outline-none placeholder:text-muted-foreground leading-6"
               style={{ height: "24px", minHeight: "24px" }}/>
-            <motion.button onClick={send} disabled={!input.trim()} whileTap={{ scale: 0.9 }}
-              className="w-8 h-8 rounded-lg flex items-center justify-center hover:opacity-90 disabled:opacity-30 disabled:cursor-not-allowed transition-opacity flex-shrink-0"
-              style={{ background: "rgba(59,130,246,0.2)", border: "1px solid rgba(59,130,246,0.3)" }}>
-              <Send className="w-3.5 h-3.5 text-blue-400"/>
-            </motion.button>
+            
+            {/* Model selector dropup */}
+            <div className="relative flex-shrink-0 mb-0.5">
+              <button
+                type="button"
+                onClick={() => setModelMenuOpen(o => !o)}
+                className="flex items-center gap-1 text-[10px] font-bold px-2.5 py-1.5 rounded-lg border border-border bg-secondary text-foreground hover:bg-secondary/80 transition-all cursor-pointer select-none"
+              >
+                <Cpu className="w-3.5 h-3.5 text-blue-400"/>
+                <span>{MODEL_LABELS[selectedModel] || selectedModel}</span>
+                <ChevronDown className={`w-3.5 h-3.5 transition-transform duration-200 ${modelMenuOpen ? "rotate-180" : ""}`}/>
+              </button>
+
+              <AnimatePresence>
+                {modelMenuOpen && (
+                  <>
+                    <div className="fixed inset-0 z-40" onClick={() => setModelMenuOpen(false)} />
+                    <motion.div
+                      initial={{ opacity: 0, y: 10, scale: 0.95 }}
+                      animate={{ opacity: 1, y: 0, scale: 1 }}
+                      exit={{ opacity: 0, y: 10, scale: 0.95 }}
+                      transition={{ duration: 0.15, ease: "easeOut" }}
+                      className="absolute bottom-full right-0 mb-2 w-64 bg-card border border-border rounded-xl shadow-xl z-50 p-1.5 space-y-1"
+                    >
+                      {MODELS.map((model) => (
+                        <button
+                          key={model.value}
+                          type="button"
+                          onClick={() => {
+                            setSelectedModel(model.value);
+                            setModelMenuOpen(false);
+                          }}
+                          className={`w-full flex flex-col items-start gap-0.5 px-3 py-2 rounded-lg text-left transition-colors cursor-pointer ${
+                            selectedModel === model.value
+                              ? "bg-blue-600 text-white"
+                              : "hover:bg-secondary text-foreground"
+                          }`}
+                        >
+                          <span className="text-[11px] font-bold">{model.label}</span>
+                          <span className={`text-[9px] ${selectedModel === model.value ? "text-blue-100" : "text-muted-foreground"}`}>
+                            {model.desc}
+                          </span>
+                        </button>
+                      ))}
+                    </motion.div>
+                  </>
+                )}
+              </AnimatePresence>
+            </div>
+
+            {isTyping ? (
+              <motion.button 
+                type="button"
+                onClick={onStop} 
+                whileTap={{ scale: 0.9 }}
+                className="w-8 h-8 rounded-lg flex items-center justify-center bg-red-500/20 border border-red-500/30 text-red-400 hover:bg-red-500/30 transition-opacity flex-shrink-0 cursor-pointer"
+                title="Stop generation"
+              >
+                <Square className="w-3 h-3 fill-red-400 text-red-400"/>
+              </motion.button>
+            ) : (
+              <motion.button onClick={send} disabled={!input.trim()} whileTap={{ scale: 0.9 }}
+                className="w-8 h-8 rounded-lg flex items-center justify-center hover:opacity-90 disabled:opacity-30 disabled:cursor-not-allowed transition-opacity flex-shrink-0"
+                style={{ background: "rgba(59,130,246,0.2)", border: "1px solid rgba(59,130,246,0.3)" }}>
+                <Send className="w-3.5 h-3.5 text-blue-400"/>
+              </motion.button>
+            )}
           </div>
           <p className="text-center text-[11px] text-muted-foreground/50 mt-2">
             Press Enter to send, Shift+Enter for newline
@@ -2120,8 +2233,26 @@ export default function App() {
   });
   const [isTyping,      setIsTyping]      = useState(false);
   const [apiOnline,     setApiOnline]     = useState(false);
+  
+  const [isMuted, setIsMuted] = useState(() => {
+    try {
+      const saved = localStorage.getItem("vajra-notifications-muted");
+      return saved === "true";
+    } catch {
+      return false;
+    }
+  });
+
+  useEffect(() => {
+    try {
+      localStorage.setItem("vajra-notifications-muted", isMuted.toString());
+    } catch {}
+  }, [isMuted]);
   const [rightPanel,    setRightPanel]    = useState<RightPanelItem | null>(null);
   const [activeConvId,  setActiveConvId]  = useState<string | null>(() => getSessionItem<string | null>("vajra-active-conv-id", null));
+
+  const messagesRef = useRef(messages);
+  messagesRef.current = messages;
 
   // Live states from the backend (persisted in sessionStorage to prevent HMR loss; clears on tab close)
   const [discoveredDevices, setDiscoveredDevices] = useState<any[]>(() => getSessionItem("vajra-discovered", []));
@@ -2137,6 +2268,23 @@ export default function App() {
   // Fallback and realtime threat alert states
   const [isMockFallback,    setIsMockFallback]    = useState(() => getSessionItem<boolean>("vajra-mock-fallback", false));
   const [activeToast,       setActiveToast]       = useState<any | null>(null);
+
+  const [selectedModel, setSelectedModel] = useState<string>(() => {
+    try {
+      const saved = localStorage.getItem("vajra-selected-model");
+      return saved || "auto";
+    } catch {
+      return "auto";
+    }
+  });
+
+  useEffect(() => {
+    try {
+      localStorage.setItem("vajra-selected-model", selectedModel);
+    } catch {}
+  }, [selectedModel]);
+
+  const useLLM = selectedModel !== "offline";
 
   // Synchronise state changes to sessionStorage
   useEffect(() => { setSessionItem("vajra-current-page", currentPage); }, [currentPage]);
@@ -2445,6 +2593,22 @@ export default function App() {
     });
   }, [applyEventToMessage]);
 
+  const syncSessionWithBackend = useCallback((chatMessages: Message[]) => {
+    if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
+      wsRef.current.send(JSON.stringify({
+        type: "sync_session",
+        history: chatMessages.map(m => ({
+          role: m.role,
+          content: m.content,
+          devices: m.devices,
+          assets: m.assets,
+          findings: m.findings,
+          recommendations: m.recommendations
+        }))
+      }));
+    }
+  }, []);
+
   const connectWS = useCallback(() => {
     if (wsRef.current && (wsRef.current.readyState === WebSocket.CONNECTING || wsRef.current.readyState === WebSocket.OPEN)) {
       return;
@@ -2461,7 +2625,7 @@ export default function App() {
         reconnectTimeoutRef.current = null;
       }
       // Send chat history so backend Planner session is populated
-      syncSessionWithBackend(messages);
+      syncSessionWithBackend(messagesRef.current);
     };
 
     socket.onclose = () => {
@@ -2487,7 +2651,7 @@ export default function App() {
         console.error("Failed to parse socket message", err);
       }
     };
-  }, [handleIncomingEvent, messages, syncSessionWithBackend]);
+  }, [handleIncomingEvent, syncSessionWithBackend]);
 
   useEffect(() => {
     connectWS();
@@ -2501,6 +2665,21 @@ export default function App() {
     };
   }, [connectWS]);
 
+  const stopGeneration = useCallback(() => {
+    setIsTyping(false);
+    if (wsRef.current) {
+      wsRef.current.close();
+      wsRef.current = null;
+    }
+    if (reconnectTimeoutRef.current) {
+      clearTimeout(reconnectTimeoutRef.current);
+      reconnectTimeoutRef.current = null;
+    }
+    setTimeout(() => {
+      connectWS();
+    }, 100);
+  }, [connectWS]);
+
   const send = useCallback((query: string) => {
     setMessages(p => [...p, { id: Date.now().toString(), role: "user", content: query, timestamp: new Date() }]);
     setCurrentPage("chat");
@@ -2510,14 +2689,14 @@ export default function App() {
     console.log("WebSocket send triggered. ReadyState:", socket ? socket.readyState : "null");
 
     if (socket && socket.readyState === WebSocket.OPEN) {
-      socket.send(JSON.stringify({ message: query }));
+      socket.send(JSON.stringify({ message: query, use_llm: useLLM, model: selectedModel }));
     } else if (socket && socket.readyState === WebSocket.CONNECTING) {
       console.log("WebSocket is connecting... Waiting to send message.");
       // Wait for it to open and then send
       const checkInterval = setInterval(() => {
         if (socket.readyState === WebSocket.OPEN) {
           clearInterval(checkInterval);
-          socket.send(JSON.stringify({ message: query }));
+          socket.send(JSON.stringify({ message: query, use_llm: useLLM, model: selectedModel }));
         } else if (socket.readyState !== WebSocket.CONNECTING) {
           clearInterval(checkInterval);
           setMessages(p => [...p, {
@@ -2540,7 +2719,7 @@ export default function App() {
         setIsTyping(false);
       }, 900);
     }
-  }, []);
+  }, [useLLM, selectedModel]);
 
   const handleAuthResponse = useCallback((response: string) => {
     setMessages(p => [...p, {
@@ -2564,22 +2743,6 @@ export default function App() {
     setIsTyping(true);
     if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
       wsRef.current.send(JSON.stringify({ message: response }));
-    }
-  }, []);
-
-  const syncSessionWithBackend = useCallback((chatMessages: Message[]) => {
-    if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
-      wsRef.current.send(JSON.stringify({
-        type: "sync_session",
-        history: chatMessages.map(m => ({
-          role: m.role,
-          content: m.content,
-          devices: m.devices,
-          assets: m.assets,
-          findings: m.findings,
-          recommendations: m.recommendations
-        }))
-      }));
     }
   }, []);
 
@@ -2750,6 +2913,28 @@ export default function App() {
               </div>
               <div className="flex-1"/>
               
+
+              {/* Mute Notifications Toggle */}
+              <button 
+                onClick={() => setIsMuted(o => !o)}
+                className={`flex items-center gap-1.5 text-[11px] px-3 py-1.5 rounded-full border transition-all cursor-pointer font-bold mr-2 ${
+                  isMuted 
+                    ? "border-zinc-500/30 bg-zinc-500/10 text-zinc-400 hover:bg-zinc-500/20" 
+                    : "border-amber-500/30 bg-amber-500/10 text-amber-400 hover:bg-amber-500/20"
+                }`}
+                title={isMuted ? "Unmute alerts" : "Mute alerts"}
+              >
+                {isMuted ? (
+                  <>
+                    <BellOff className="w-3.5 h-3.5"/> <span>Muted</span>
+                  </>
+                ) : (
+                  <>
+                    <Bell className="w-3.5 h-3.5 text-amber-400"/> <span>Mute</span>
+                  </>
+                )}
+              </button>
+
               {/* Simulation Lab Dropdown Controls */}
               <div className="relative">
                 <button 
@@ -2905,6 +3090,9 @@ export default function App() {
                         enrichedAssets={enrichedAssets}
                         vulnerabilities={vulnerabilities}
                         recommendations={recommendations}
+                        selectedModel={selectedModel}
+                        setSelectedModel={setSelectedModel}
+                        onStop={stopGeneration}
                       />
                     </motion.div>
                   )}
@@ -2939,7 +3127,7 @@ export default function App() {
 
         {/* Real-time Cyber Risk Toast Alert */}
         <AnimatePresence>
-          {activeToast && (
+          {activeToast && !isMuted && (
             <motion.div 
               initial={{ opacity: 0, y: 50, scale: 0.9 }} 
               animate={{ opacity: 1, y: 0, scale: 1 }} 

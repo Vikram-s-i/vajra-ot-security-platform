@@ -898,6 +898,7 @@ function SectionLabel({ children }: { children: React.ReactNode }) {
 function Sidebar({
   isDark, onToggleTheme, currentPage, onNavigate,
   activeConvId, onSelectConv, onNewChat, onMobileClose,
+  savedConvs = [],
 }: {
   isDark: boolean;
   onToggleTheme: () => void;
@@ -907,11 +908,18 @@ function Sidebar({
   onSelectConv: (id: string) => void;
   onNewChat: () => void;
   onMobileClose?: () => void;
+  savedConvs?: ConvItem[];
 }) {
   const [searchQuery, setSearchQuery] = useState("");
 
-  const pinned = CONVERSATIONS.filter(c => c.pinned);
-  const recent = CONVERSATIONS.filter(c => !c.pinned).filter(c =>
+  // Combine saved live conversations with static ones (deduplicated)
+  const allConvs = [
+    ...savedConvs,
+    ...CONVERSATIONS.filter(c => !savedConvs.some(s => s.id === c.id))
+  ];
+
+  const pinned = allConvs.filter(c => c.pinned);
+  const recent = allConvs.filter(c => !c.pinned).filter(c =>
     !searchQuery || c.title.toLowerCase().includes(searchQuery.toLowerCase())
   );
   const filteredPinned = pinned.filter(c =>
@@ -1347,30 +1355,50 @@ function NetworkTopologyGraph({ isDark, assets }: { isDark: boolean; assets?: an
   function getNode(id: string) { return TOPO_NODES.find(n => n.id === id)!; }
 
   const nodes = TOPO_NODES.map(n => {
-    if (!assets) return n;
+    if (!assets || assets.length === 0) return n;
     
-    // Attempt to match asset to topology node
+    // Attempt to match asset to topology node using hostname OR vendor
     let matchedAsset = null;
     if (n.id === "plc1") {
-      matchedAsset = assets.find(a => (a.hostname || "").includes("conveyor") || a.vendor === "Siemens");
+      matchedAsset = assets.find(a => (a.hostname || "").toLowerCase().includes("conveyor") || (a.vendor || "") === "Siemens");
     } else if (n.id === "plc2") {
-      matchedAsset = assets.find(a => (a.hostname || "").includes("packaging") || a.vendor === "Schneider Electric");
+      matchedAsset = assets.find(a => (a.hostname || "").toLowerCase().includes("packaging") || (a.vendor || "") === "Schneider Electric");
     } else if (n.id === "relay") {
-      matchedAsset = assets.find(a => (a.hostname || "").includes("assembly") || a.vendor === "WAGO");
+      matchedAsset = assets.find(a => (a.hostname || "").toLowerCase().includes("assembly") || (a.vendor || "") === "WAGO");
     } else if (n.id === "hmi") {
-      matchedAsset = assets.find(a => (a.hostname || "").includes("safety") || a.vendor === "Raspberry Pi");
+      matchedAsset = assets.find(a => (a.hostname || "").toLowerCase().includes("safety") || (a.vendor || "") === "Raspberry Pi");
     } else if (n.id === "dcs") {
-      matchedAsset = assets.find(a => (a.hostname || "").includes("honeypot") || a.vendor === "Conpot");
+      matchedAsset = assets.find(a => (a.hostname || "").toLowerCase().includes("honeypot") || (a.vendor || "") === "Conpot");
     }
     
     if (matchedAsset) {
       const isOffline = matchedAsset.status === "inactive" || matchedAsset.status === "offline";
+      
+      // Use model if available (after enrichment step), else show ip:hostname
+      const label = matchedAsset.model 
+        ? matchedAsset.model.split(" ").slice(0, 3).join(" ")  // trim long model strings
+        : (matchedAsset.hostname || n.label);
+      
+      // Derive criticality color even from Step 1 (before enrichment)
+      const crit = matchedAsset.criticality || (() => {
+        const h = (matchedAsset.hostname || "").toLowerCase();
+        if (h.includes("safety")) return "Critical";
+        if (h.includes("conveyor") || h.includes("assembly")) return "High";
+        if (h.includes("packaging")) return "Medium";
+        return "Low";
+      })();
+      
+      const critColor: Record<string, string> = {
+        "Critical": "#EF4444", "High": "#F97316", "Medium": "#EAB308", "Low": "#10B981"
+      };
+      
       return {
         ...n,
-        label: matchedAsset.model || n.label,
-        sub: isOffline ? "OFFLINE" : (matchedAsset.criticality ? matchedAsset.criticality.toUpperCase() : n.sub),
-        color: isOffline ? "#64748B" : n.color,
-        isOffline: isOffline
+        label,
+        sub: isOffline ? "OFFLINE" : (matchedAsset.ip ? matchedAsset.ip : crit.toUpperCase()),
+        color: isOffline ? "#64748B" : (critColor[crit] || n.color),
+        isOffline,
+        matched: true
       };
     }
     return n;
@@ -1653,7 +1681,7 @@ function DashboardPage({
         {/* Topology + Alerts row */}
         <div className="grid grid-cols-1 xl:grid-cols-3 gap-4">
           <div className="xl:col-span-2">
-            <NetworkTopologyGraph isDark={isDark} assets={showDemo ? demoAssets : enrichedAssets}/>
+            <NetworkTopologyGraph isDark={isDark} assets={showDemo ? demoAssets : (enrichedAssets && enrichedAssets.length > 0 ? enrichedAssets : discoveredDevices)}/>
           </div>
 
           {/* Recent Alerts */}
@@ -1722,7 +1750,25 @@ function DashboardPage({
 
 // ─── Chat Area ────────────────────────────────────────────────────────────────
 
-function ChatArea({ messages, isTyping, onSend, onAuthResponse }: { messages: Message[]; isTyping: boolean; onSend: (q: string) => void; onAuthResponse?: (resp: string) => void }) {
+function ChatArea({ 
+  messages, 
+  isTyping, 
+  onSend, 
+  onAuthResponse,
+  discoveredDevices = [],
+  enrichedAssets = [],
+  vulnerabilities = [],
+  recommendations = []
+}: { 
+  messages: Message[]; 
+  isTyping: boolean; 
+  onSend: (q: string) => void; 
+  onAuthResponse?: (resp: string) => void;
+  discoveredDevices?: any[];
+  enrichedAssets?: any[];
+  vulnerabilities?: any[];
+  recommendations?: any[];
+}) {
   const [input, setInput] = useState("");
   const bottomRef = useRef<HTMLDivElement>(null);
   const taRef     = useRef<HTMLTextAreaElement>(null);
@@ -1734,6 +1780,40 @@ function ChatArea({ messages, isTyping, onSend, onAuthResponse }: { messages: Me
     setInput("");
     if (taRef.current) taRef.current.style.height = "24px";
     onSend(q);
+  }
+
+  // Show all remaining pipeline steps when not currently streaming
+  const isBackendStreaming = isTyping;
+  const pipelineActions = [];
+  if (!isBackendStreaming) {
+    if (discoveredDevices.length === 0) {
+      pipelineActions.push({ 
+        label: "🔍 Step 1: Discover Assets", 
+        prompt: "Discover all ICS/SCADA assets on the network",
+        color: "blue"
+      });
+    }
+    if (discoveredDevices.length > 0 && enrichedAssets.length === 0) {
+      pipelineActions.push({ 
+        label: "⚙️ Step 2: Identify Vendors & Roles", 
+        prompt: "Enrich the discovered assets and identify their functional process roles",
+        color: "purple"
+      });
+    }
+    if (enrichedAssets.length > 0 && vulnerabilities.length === 0) {
+      pipelineActions.push({ 
+        label: "🛡️ Step 3: Assess Vulnerabilities", 
+        prompt: "Perform a vulnerability assessment scan against the enriched assets",
+        color: "orange"
+      });
+    }
+    if (vulnerabilities.length > 0 && recommendations.length === 0) {
+      pipelineActions.push({ 
+        label: "📋 Step 4: Generate Remediation Plan", 
+        prompt: "Generate prioritized remediation and security recommendations for these findings",
+        color: "green"
+      });
+    }
   }
 
   return (
@@ -1753,6 +1833,33 @@ function ChatArea({ messages, isTyping, onSend, onAuthResponse }: { messages: Me
       {/* Input bar */}
       <div className="flex-shrink-0 px-4 pb-4 pt-3 bg-background border-t border-border">
         <div className="max-w-3xl mx-auto">
+          
+          {/* Pipeline Step Suggestion Bubbles — shown only when backend is idle */}
+          {pipelineActions.length > 0 && !isTyping && (
+            <div className="flex flex-wrap justify-center gap-2 mb-3">
+              {pipelineActions.map((action, i) => {
+                const colorMap: Record<string, string> = {
+                  blue:   "border-blue-500/30   bg-blue-500/10   hover:bg-blue-500/20   text-blue-400",
+                  purple: "border-purple-500/30 bg-purple-500/10 hover:bg-purple-500/20 text-purple-400",
+                  orange: "border-orange-500/30 bg-orange-500/10 hover:bg-orange-500/20 text-orange-400",
+                  green:  "border-green-500/30  bg-green-500/10  hover:bg-green-500/20  text-green-400",
+                };
+                return (
+                  <motion.button
+                    key={i}
+                    initial={{ opacity: 0, y: 8 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={{ delay: i * 0.06 }}
+                    onClick={() => onSend(action.prompt)}
+                    className={`flex items-center gap-2 px-4 py-2 rounded-full border text-[12px] font-bold transition-all shadow-sm cursor-pointer ${colorMap[action.color] || colorMap.blue}`}
+                  >
+                    {action.label} <ArrowRight className="w-3.5 h-3.5"/>
+                  </motion.button>
+                );
+              })}
+            </div>
+          )}
+
           <div className="flex items-end gap-3 bg-card border border-border rounded-xl px-4 py-3 focus-within:border-primary/40 transition-colors shadow-sm">
             <div className="w-6 h-6 rounded-md overflow-hidden flex-shrink-0 mb-0.5"
               style={{ border: "1px solid rgba(212,160,23,0.3)" }}>
@@ -1783,25 +1890,73 @@ function ChatArea({ messages, isTyping, onSend, onAuthResponse }: { messages: Me
 
 export default function App() {
   const [loading,       setLoading]       = useState(true);
-  const [isDark,        setIsDark]        = useState(false);
+  const [isDark,        setIsDark]        = useState(() => {
+    try { return localStorage.getItem("vajra-dark-mode") === "true"; } catch { return false; }
+  });
   const [sidebarOpen,   setSidebarOpen]   = useState(true);
   const [mobileSidebar, setMobileSidebar] = useState(false);
   const [currentPage,   setCurrentPage]   = useState<Page>("dashboard");
-  const [messages,      setMessages]      = useState<Message[]>([]);
+  const [messages,      setMessages]      = useState<Message[]>(() => {
+    try {
+      const saved = localStorage.getItem("vajra-chat-history");
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        // Restore timestamp objects
+        return parsed.map((m: any) => ({ ...m, timestamp: new Date(m.timestamp) }));
+      }
+    } catch { /* ignore parse errors */ }
+    return [];
+  });
   const [isTyping,      setIsTyping]      = useState(false);
   const [apiOnline,     setApiOnline]     = useState(false);
   const [rightPanel,    setRightPanel]    = useState<RightPanelItem | null>(null);
   const [activeConvId,  setActiveConvId]  = useState<string | null>(null);
 
   // Live states from the backend
-  const [discoveredDevices, setDiscoveredDevices] = useState<any[]>([]);
-  const [enrichedAssets,    setEnrichedAssets]    = useState<any[]>([]);
-  const [vulnerabilities,   setVulnerabilities]   = useState<any[]>([]);
-  const [recommendations,   setRecommendations]   = useState<any[]>([]);
+  const [discoveredDevices, setDiscoveredDevices] = useState<any[]>(() => {
+    try { const s = localStorage.getItem("vajra-discovered"); return s ? JSON.parse(s) : []; } catch { return []; }
+  });
+  const [enrichedAssets,    setEnrichedAssets]    = useState<any[]>(() => {
+    try { const s = localStorage.getItem("vajra-enriched"); return s ? JSON.parse(s) : []; } catch { return []; }
+  });
+  const [vulnerabilities,   setVulnerabilities]   = useState<any[]>(() => {
+    try { const s = localStorage.getItem("vajra-vulns"); return s ? JSON.parse(s) : []; } catch { return []; }
+  });
+  const [recommendations,   setRecommendations]   = useState<any[]>(() => {
+    try { const s = localStorage.getItem("vajra-recs"); return s ? JSON.parse(s) : []; } catch { return []; }
+  });
 
   // Fallback and realtime threat alert states
   const [isMockFallback,    setIsMockFallback]    = useState(false);
   const [activeToast,       setActiveToast]       = useState<any | null>(null);
+
+  // Persist messages and scan state to localStorage whenever they change
+  useEffect(() => {
+    try { localStorage.setItem("vajra-chat-history", JSON.stringify(messages)); } catch { /* quota exceeded */ }
+  }, [messages]);
+  useEffect(() => {
+    try { localStorage.setItem("vajra-dark-mode", String(isDark)); } catch { /* quota exceeded */ }
+  }, [isDark]);
+  useEffect(() => {
+    try { localStorage.setItem("vajra-discovered", JSON.stringify(discoveredDevices)); } catch {}
+  }, [discoveredDevices]);
+  useEffect(() => {
+    try { localStorage.setItem("vajra-enriched", JSON.stringify(enrichedAssets)); } catch {}
+  }, [enrichedAssets]);
+  useEffect(() => {
+    try { localStorage.setItem("vajra-vulns", JSON.stringify(vulnerabilities)); } catch {}
+  }, [vulnerabilities]);
+  useEffect(() => {
+    try { localStorage.setItem("vajra-recs", JSON.stringify(recommendations)); } catch {}
+  }, [recommendations]);
+
+  // Saved conversations — persist list of sessions across refreshes
+  const [savedConvs, setSavedConvs] = useState<ConvItem[]>(() => {
+    try { const s = localStorage.getItem("vajra-saved-convs"); return s ? JSON.parse(s) : []; } catch { return []; }
+  });
+  useEffect(() => {
+    try { localStorage.setItem("vajra-saved-convs", JSON.stringify(savedConvs)); } catch {}
+  }, [savedConvs]);
 
   // WebSocket reference
   const wsRef = useRef<WebSocket | null>(null);
@@ -2157,7 +2312,23 @@ export default function App() {
   }, []);
 
   function newChat() {
-    setMessages([]);
+    // Save current session to sidebar history before clearing
+    setMessages(currentMsgs => {
+      if (currentMsgs.length > 0) {
+        const firstUserMsg = currentMsgs.find(m => m.role === "user");
+        const title = firstUserMsg 
+          ? firstUserMsg.content.slice(0, 50) + (firstUserMsg.content.length > 50 ? "…" : "")
+          : "Untitled Session";
+        const convEntry: ConvItem = {
+          id: "live-" + Date.now(),
+          title,
+          time: new Date().toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" }),
+        };
+        setSavedConvs(prev => [convEntry, ...prev.slice(0, 19)]); // keep max 20
+      }
+      return [];
+    });
+
     setActiveConvId(null);
     setCurrentPage("chat");
     setMobileSidebar(false);
@@ -2168,6 +2339,15 @@ export default function App() {
     setEnrichedAssets([]);
     setVulnerabilities([]);
     setRecommendations([]);
+
+    // Clear localStorage so starting fresh is truly fresh
+    try {
+      localStorage.removeItem("vajra-chat-history");
+      localStorage.removeItem("vajra-discovered");
+      localStorage.removeItem("vajra-enriched");
+      localStorage.removeItem("vajra-vulns");
+      localStorage.removeItem("vajra-recs");
+    } catch { /* ignore */ }
     
     // Reconnect to backend to start a fresh Planner session
     if (wsRef.current) {
@@ -2184,6 +2364,7 @@ export default function App() {
     activeConvId,
     onSelectConv: (id: string) => { setActiveConvId(id); setMobileSidebar(false); },
     onNewChat: newChat,
+    savedConvs,
   };
 
   return (
@@ -2285,7 +2466,16 @@ export default function App() {
                   {currentPage === "chat" && (
                     <motion.div key="chat" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.18 }}
                       className="flex-1 flex flex-col overflow-hidden">
-                      <ChatArea messages={messages} isTyping={isTyping} onSend={send} onAuthResponse={handleAuthResponse}/>
+                      <ChatArea 
+                        messages={messages} 
+                        isTyping={isTyping} 
+                        onSend={send} 
+                        onAuthResponse={handleAuthResponse}
+                        discoveredDevices={discoveredDevices}
+                        enrichedAssets={enrichedAssets}
+                        vulnerabilities={vulnerabilities}
+                        recommendations={recommendations}
+                      />
                     </motion.div>
                   )}
                   {currentPage === "topology" && (

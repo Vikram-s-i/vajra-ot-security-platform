@@ -23,7 +23,7 @@ The `Planner` is the stateful orchestration engine of the backend. It maintains 
 * **Network Connectivity:** Direct to network.
 * **How it works (Passive):** Uses `subprocess.check_output` to run OS-level `arp -a` commands. It parses the local ARP cache to find active IP and MAC addresses without sending any network packets.
 * **How it works (Active):** Uses Python's built-in `socket` library to execute TCP connect scans with rate-limiting and timeouts.
-* **Parameters/Ports Scanned:** 502 & 5020 (Modbus TCP), 102 & 1020 (S7Comm), 80 & 8080 (HTTP), 443 (HTTPS), 4840 (OPC UA).
+* **Parameters/Ports Scanned:** 502 & 5020 (Modbus TCP), 102 & 1020 (S7Comm), 80 & 8080 (HTTP), 443 (HTTPS), 4840 (OPC UA), 161 (SNMP).
 
 ### 2.2. Asset Identification Agent
 * **File:** `c:\Coding\Vajra-OT\agents\asset_identification_agent.py`
@@ -38,30 +38,47 @@ The `Planner` is the stateful orchestration engine of the backend. It maintains 
 * **File:** `c:\Coding\Vajra-OT\agents\protocol_detection_agent.py`
 * **Network Connectivity:** Indirect (relies on Discovery Agent's port scan results).
 * **How it works:** Matches the open ports discovered on each asset against a hardcoded static dictionary mapping known OT protocol ports to their names.
-* **Protocols Tracked:** Modbus/TCP (502), S7Comm (102), EtherNet/IP (2222), BACnet (47808), DNP3 (20000), MQTT (1883/8883), OPC UA (4840).
+* **Protocols Tracked:** Modbus/TCP (502/5020), S7Comm (102/1020), EtherNet/IP (2222), BACnet (47808), DNP3 (20000), MQTT (1883/8883), OPC UA (4840), SNMP (161).
 
 ### 2.4. Process Intelligence Agent
 * **File:** `c:\Coding\Vajra-OT\agents\process_intelligence_agent.py`
 * **Network Connectivity:** None (data analysis only).
-* **How it works:** Uses a deterministic, rule-based engine to infer a device's functional role and criticality level. It inspects the hostname string, identified device type (e.g., "safety", "conveyor", "plc"), and protocols detected to assign roles (like `SAFETY_PLC`, `SCADA_SERVER`) and criticality (`CRITICAL`, `HIGH`, `MEDIUM`).
+* **How it works:** Assigns Purdue model network zones and functional roles dynamically based on identified model profiles. Supports the 5 target PLCs:
+  1. **PLC-01**: Siemens S7-1200 CPU 1212C (Modbus TCP) — Conveyor & Material Transport (Criticality: Critical; Zone: OT-ZONE-A)
+  2. **PLC-02**: Modicon M221 TM221CE16R (Modbus TCP) — Packaging Station (Criticality: High; Zone: OT-ZONE-A)
+  3. **PLC-03**: WAGO PFC200 750-8212 (Modbus TCP/OPC UA) — Robotic Assembly (Criticality: Medium; Zone: OT-ZONE-A)
+  4. **PLC-04**: Raspberry Pi 4/5 running OpenPLC Runtime (Modbus TCP) — Utilities, Alarm & Safety (Criticality: Critical; Zone: OT-ZONE-A)
+  5. **PLC-05**: Conpot Siemens simulation (Modbus TCP/SNMP) — Deception Device / Fake PLC-HMI (Criticality: Medium; Zone: DMZ)
 
 ### 2.5. Vulnerability Assessment Agent
 * **File:** `c:\Coding\Vajra-OT\agents\vulnerability_agent.py`
 * **Network Connectivity:** Direct to network (active probes).
 * **How it works:** Conducts security checks without requiring LLMs.
 * **Protocols & Methods:**
-  * **HTTP Default Credentials:** Uses `urllib.request` to actively send HTTP POST payloads to `/login` endpoints or basic authentication headers (`admin:admin`) to test if factory default credentials are unchanged.
-  * **Modbus Missing Authentication:** Connects via `socket` to Modbus ports and sends a benign `Read Holding Registers` (Function Code 3) payload. If the device replies with data rather than dropping the connection, it confirms the protocol lacks authentication.
-  * **CVE Matching:** Uses the vendor, model, and firmware strings gathered earlier to search an offline static dictionary mapped in `agents/curated_cve_list.py`.
-  * **Insecure Protocols:** Checks the detected protocols against a list of known unencrypted standards (e.g., Modbus/TCP, S7Comm).
+  * **HTTP Default Credentials:** Uses `urllib.request` to actively send HTTP POST logins (`openplc` / `openplc` or basic authentication `admin:admin`) to test if default credentials are active.
+  * **Modbus Missing Authentication:** Connects via `socket` to Modbus TCP and issues a benign `Read Holding Registers` (Function Code 3). If accepted, flags unauthenticated access.
+  * **CVE Matching:** Matches identified vendor/model/firmware strings against curated CVE advisory entries in `agents/curated_cve_list.py`.
+  * **Insecure Protocols:** Checks detected protocols against cleartext standards (Modbus/TCP, S7Comm).
+* **Simulated Environment (Fallback Mode):** Yields **15 distinct vulnerability findings** prioritized across the 5 PLCs.
+* **Real OpenPLC Connected Mode:** When a real OpenPLC instance is scanned, the agent actively detects:
+  1. Default credentials vulnerability (verifying `openplc`/`openplc` HTTP dashboard login).
+  2. Missing authentication vulnerability (connecting to Modbus port 502/5020 and verifying unauthenticated FC3 read/write query execution).
+  3. Known firmware CVE matching (grabbing version string "v3" and reporting `CVE-2021-31664` buffer overflow, CVSS 9.8).
+  4. Insecure protocol warning (flagging unencrypted Modbus/TCP usage).
 
 ### 2.6. Recommendation Agent
 * **File:** `c:\Coding\Vajra-OT\agents\recommendation_agent.py`
 * **Network Connectivity:** None (data analysis only).
-* **Template Location:** The templates are located directly inside the `RecommendationAgent` class as a hardcoded class dictionary named `REMEDIATION_TEMPLATES` (around line 24 in `recommendation_agent.py`).
-* **How it works:** Maps the deterministic vulnerability findings (like `missing_authentication` or `default_credentials`) to this pre-defined dictionary of templates. It uses string substitution to generate human-readable remediation steps, tools needed, and urgency messages, injecting specifics like asset names and severity dynamically.
+* **Remediation Techniques Configured:** Contains **6 distinct remediation templates** mapping to all parsed finding types:
+  1. **Change Default Credentials**: Password manager generation guide, vendor management settings, password complexity constraints.
+  2. **Implement Authentication Controls**: Firewall/ACL whitelisting, IP blacklisting, Modbus/TCP Security configurations.
+  3. **Apply Security Patch / Firmware Upgrade**: Maintenance window scheduling, test verification in a digital twin, config backups, post-upgrade audits.
+  4. **Mitigate Insecure Protocol Usage**: Network segmentation (VLANs), IDS/IPS signatures (Claroty/Nozomi).
+  5. **Close Unused Network Ports**: Service disabling (Telnet/FTP), port sweep baseline audits.
+  6. **Secure Remote Access**: Jump server setup, Multi-Factor Authentication (MFA), RDP/VNC restriction.
 
 ## 3. Severity and Prioritization Pipeline
 * **Files Involved:** `c:\Coding\Vajra-OT\severity\severity_tagger.py` (Orchestrated by Planner)
 * **Network Connectivity:** None.
 * **How it works:** Contains `SeverityTagger` and `PrioritizationEngine` classes that take the raw vulnerabilities and assign scores. They weight vulnerabilities against the `criticality` metric provided by the Process Intelligence agent, ensuring that a vulnerability on a `SAFETY_PLC` is prioritized higher than the exact same vulnerability on a `PACKAGING_HMI`.
+

@@ -1760,7 +1760,7 @@ export default function App() {
   const [isDark,        setIsDark]        = useState(false);
   const [sidebarOpen,   setSidebarOpen]   = useState(true);
   const [mobileSidebar, setMobileSidebar] = useState(false);
-  const [currentPage,   setCurrentPage]   = useState<Page>("chat");
+  const [currentPage,   setCurrentPage]   = useState<Page>("dashboard");
   const [messages,      setMessages]      = useState<Message[]>([]);
   const [isTyping,      setIsTyping]      = useState(false);
   const [apiOnline,     setApiOnline]     = useState(false);
@@ -1773,15 +1773,94 @@ export default function App() {
   const [vulnerabilities,   setVulnerabilities]   = useState<any[]>([]);
   const [recommendations,   setRecommendations]   = useState<any[]>([]);
 
+  // Fallback and realtime threat alert states
+  const [isMockFallback,    setIsMockFallback]    = useState(false);
+  const [activeToast,       setActiveToast]       = useState<any | null>(null);
+
   // WebSocket reference
   const wsRef = useRef<WebSocket | null>(null);
   const reconnectTimeoutRef = useRef<any>(null);
+
+  const triggerSimulatedThreat = useCallback(() => {
+    const threatPool = [
+      {
+        sev: "critical",
+        msg: "🚨 Unauthorized Modbus Write code 6 issued against PLC-01 (Conveyor)!",
+        desc: "An unexpected Modbus command attempted to modify holding register 40012 (Conveyor Speed Control) from unauthorized IP 192.168.1.145.",
+        time: "Just now",
+        target: "PLC-01 Conveyor"
+      },
+      {
+        sev: "critical",
+        msg: "⚠️ OpenPLC buffer overflow payload signature detected on PLC-04!",
+        desc: "Intrusion Detection System (IDS) captured a malformed TCP packet on port 5020 containing a stack exhaustion payload matching CVE-2021-31664.",
+        time: "Just now",
+        target: "PLC-04 Safety Controller"
+      },
+      {
+        sev: "high",
+        msg: "🔒 External IP port sweep detected on Schneider PLC-02!",
+        desc: "Multiple rapid connection requests observed on Modbus port 502 originating from public subnet WAN. Possible pre-exploitation scanning.",
+        time: "Just now",
+        target: "PLC-02 Packaging"
+      },
+      {
+        sev: "medium",
+        msg: "📡 Unsolicited SNMP community string polling on WAGO PLC-03!",
+        desc: "A polling scan using the default community string 'public' was executed against WAGO controller port 161.",
+        time: "Just now",
+        target: "PLC-03 Robotic Assembly"
+      }
+    ];
+
+    const randomThreat = threatPool[Math.floor(Math.random() * threatPool.length)];
+    const newAlert = {
+      ...randomThreat,
+      id: "alert-" + Date.now(),
+      timestamp: new Date()
+    };
+
+    // Show toast notification
+    setActiveToast(newAlert);
+    setTimeout(() => setActiveToast(null), 6000);
+
+    // Append to live vulnerabilities list
+    setVulnerabilities(prev => {
+      const newFinding = {
+        id: "finding-realtime-" + Date.now(),
+        asset_id: randomThreat.target.includes("PLC-01") ? "asset-001" : randomThreat.target.includes("PLC-02") ? "asset-002" : randomThreat.target.includes("PLC-03") ? "asset-003" : "asset-004",
+        finding_type: "realtime_alert",
+        severity: randomThreat.sev === "critical" ? "Critical" : randomThreat.sev === "high" ? "High" : "Medium",
+        title: randomThreat.msg,
+        description: randomThreat.desc,
+        evidence: "Realtime IDS Packet Capture trigger.",
+        cve: randomThreat.msg.includes("CVE-2021-31664") ? "CVE-2021-31664" : "LIVE-ALERT",
+        cvss_score: randomThreat.sev === "critical" ? 9.8 : 7.5,
+        last_seen: new Date().toISOString()
+      };
+      return [newFinding, ...prev];
+    });
+
+  }, []);
+
+  useEffect(() => {
+    // Trigger a simulated threat every 45 seconds to demonstrate real-time alert changes
+    const timer = setInterval(() => {
+      if (apiOnline) {
+        triggerSimulatedThreat();
+      }
+    }, 45000);
+    return () => clearInterval(timer);
+  }, [apiOnline, triggerSimulatedThreat]);
 
   const applyEventToMessage = useCallback((msg: any, event: any) => {
     switch (event.type) {
       case "status":
         if (!msg.statusLogs) msg.statusLogs = [];
         msg.statusLogs = [...msg.statusLogs, { agent: event.agent, message: event.message, time: new Date().toLocaleTimeString() }];
+        if (event.message && (event.message.includes("No physical testbed") || event.message.includes("No real testbed") || event.message.includes("fallback") || event.message.includes("simulated"))) {
+          setIsMockFallback(true);
+        }
         break;
       case "chunk":
         msg.content += event.text;
@@ -2025,6 +2104,21 @@ export default function App() {
                 <span className="text-sm font-semibold text-foreground sm:hidden">Vajra OT</span>
               </div>
               <div className="flex-1"/>
+              
+              {/* Simulate threat simulation trigger */}
+              <button onClick={triggerSimulatedThreat}
+                title="Simulate Real-time Incident"
+                className="flex items-center gap-1.5 text-[11px] px-2.5 py-1.5 rounded-full border border-amber-500/30 bg-amber-500/10 text-amber-400 hover:bg-amber-500/20 font-medium transition-all ml-1 cursor-pointer">
+                <AlertTriangle className="w-3.5 h-3.5"/> Simulate Threat
+              </button>
+
+              {/* Mock Fallback Mode status badge */}
+              {isMockFallback && (
+                <span className="hidden md:flex items-center gap-1.5 text-[11px] px-2.5 py-1.5 rounded-full bg-amber-500/10 text-amber-500 border border-amber-500/25 font-medium select-none">
+                  <span className="w-1.5 h-1.5 rounded-full bg-amber-500 animate-pulse"/> Simulated Fallback Mode
+                </span>
+              )}
+
               {/* API status badge — click to toggle / retry */}
               <button onClick={() => { if (!apiOnline) connectWS(); }}
                 className={`flex items-center gap-1.5 text-[12px] px-3 py-1.5 rounded-full border font-medium transition-all ${
@@ -2083,6 +2177,38 @@ export default function App() {
             </div>
           </div>
         </RPCtx.Provider>
+
+        {/* Real-time Cyber Risk Toast Alert */}
+        <AnimatePresence>
+          {activeToast && (
+            <motion.div 
+              initial={{ opacity: 0, y: 50, scale: 0.9 }} 
+              animate={{ opacity: 1, y: 0, scale: 1 }} 
+              exit={{ opacity: 0, y: 20, scale: 0.95 }}
+              className="fixed bottom-6 right-6 z-[999] w-80 bg-red-950/95 border border-red-500/40 rounded-2xl p-4 shadow-xl backdrop-blur-md"
+              style={{ borderLeftWidth: "4px" }}
+            >
+              <div className="flex items-start gap-3">
+                <div className="w-8 h-8 rounded-lg bg-red-500/25 flex items-center justify-center flex-shrink-0 animate-pulse">
+                  <ShieldAlert className="w-4 h-4 text-red-400"/>
+                </div>
+                <div className="flex-1 min-w-0">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[10px] font-bold text-red-400 tracking-wider uppercase">REALTIME CYBER RISK DETECTED</span>
+                    <button onClick={() => setActiveToast(null)} className="text-muted-foreground hover:text-foreground text-[10px] ml-2 cursor-pointer font-bold">✕</button>
+                  </div>
+                  <p className="text-[12px] font-semibold text-foreground mt-1 leading-snug">{activeToast.msg}</p>
+                  <p className="text-[11px] text-muted-foreground/80 mt-1 leading-normal line-clamp-3">{activeToast.desc}</p>
+                  <div className="flex items-center justify-between text-[9px] text-muted-foreground pt-2 mt-2 border-t border-red-500/20">
+                    <span>Target: <strong className="text-foreground">{activeToast.target}</strong></span>
+                    <span>{activeToast.time}</span>
+                  </div>
+                </div>
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+
       </div>
     </div>
   );

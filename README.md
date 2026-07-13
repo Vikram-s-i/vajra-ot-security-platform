@@ -1,63 +1,98 @@
 # Vajra-OT
 
-**AI-powered OT/ICS security assessment platform — Demo MVP**
+**AI-powered OT/ICS security assessment platform**
 
-> Discover, identify, assess, and remediate industrial network threats  
-> through a single 4-step chat conversation.
+> Discover, identify, assess, and remediate industrial network threats through a 4-step chat conversation with a live topology graph, real-time alerts, and a simulation lab.
 
 ---
 
 ## Quick Start
 
+### Prerequisites
+- Python 3.11+
+- Node.js 18+
+
+### 1. Backend
 ```bash
-# 1. Install backend
-python -m venv venv && venv\Scripts\activate      # Windows
+# Create and activate virtual environment
+python -m venv venv
+venv\Scripts\activate        # Windows
+# source venv/bin/activate   # Mac/Linux
+
 pip install -r backend/requirements.txt
 
-# 2. Install frontend
-cd chat-ui && npm install && cd ..
-
-# 3. Run
-# Terminal 1:
-python backend/main.py
-
-# Terminal 2:
-cd chat-ui && npm run dev
+# Start backend
+cd backend
+python main.py
+# → Uvicorn running on http://127.0.0.1:8000
 ```
 
-Open **http://localhost:5173** and type **"Scan my OT network"**.
+### 2. Frontend
+```bash
+# From the project root directory
+npm install
+npm run dev
+# → http://localhost:5173
+```
 
-See [`QUICK_START.md`](QUICK_START.md) for the full walkthrough.
+> Both commands are run from `c:\Coding\Vajra-OT` (project root).
+
+---
+
+## 4-Step Assessment Pipeline
+
+| Step | Chat Message | What Happens |
+|------|--------------|-------------|
+| 1 | *"Discover all ICS/SCADA assets"* | ARP + TCP port scan → 5 devices mapped on the topology |
+| 2 | *"Enrich active assets and identify roles"* | Modbus MEI / S7Comm / HTTP banner grab → vendor, model, firmware, Purdue zone |
+| 3 | *"Perform vulnerability assessment"* | Default credential probes + CVE matching → findings with CVSS scores |
+| 4 | *"Generate remediation plan"* | Prioritized fixes ranked by risk-reduction impact |
 
 ---
 
 ## Architecture
 
 ```
-Discovery Agent → Asset Identification → Protocol Detection
-      → Process Intelligence → Vulnerability Assessment
-              → Severity Tagger → Prioritisation Engine
-                      → Recommendation Agent → Chat UI
+React Frontend (Vite + TypeScript)
+        │  WebSocket ws://
+FastAPI Backend (port 8000)
+        │  Python
+Planner Orchestrator
+        │  chains
+Discovery → Asset ID → Protocol → Process Intelligence
+        → Vulnerability Assessment → Severity/Priority → Recommendation
 ```
 
-All agents are chained by `orchestration/planner.py` and streamed  
-in real-time over WebSocket to the React chat frontend.
+All agents support **real testbed** and **simulated fallback** modes — same codebase, auto-detected.
 
 ---
 
-## Key Docs
+## Key Features
+
+- **Live Network Topology** — SVG graph with zone highlighting, animated flow particles, ONLINE/OFFLINE node toggling
+- **Persistent Dashboard** — KPI cards and alerts survive page navigation and HMR reloads
+- **Simulation Lab** — Toggle any PLC device offline/online and watch the graph update instantly with toast alerts
+- **Chat History** — Multi-session persistent chat with rename and delete per conversation
+- **Progressive Pipeline Bubbles** — Chat UI shows only the next relevant step button (never jumps ahead)
+- **Real-time Threat Alerts** — Background scan fires alerts every 8 seconds after first discovery
+
+---
+
+## Documentation
 
 | File | Purpose |
 |------|---------|
-| [`demo_tasks.md`](demo_tasks.md) | Sprint task board & progress tracker |
+| [`QUICK_START.md`](QUICK_START.md) | 5-minute setup walkthrough |
+| [`TECHNICAL_REPORT.md`](TECHNICAL_REPORT.md) | Agent architecture, protocols, testbed fallback, frontend design |
+| [`TESTBED_INTEGRATION_VERIFICATION.md`](TESTBED_INTEGRATION_VERIFICATION.md) | Code-level verification of all active probes |
 | [`tasks.md`](tasks.md) | Full 12-agent platform roadmap |
-| [`QUICK_START.md`](QUICK_START.md) | 5-minute setup guide |
-| [`testbed/TESTING_GUIDE.md`](testbed/TESTING_GUIDE.md) | Team testing & verification checklist |
-| [`testbed/lab_setup.md`](testbed/lab_setup.md) | Testbed topology & planted misconfigs |
+| [`Docs/`](Docs/) | PDF system architecture and team plan |
 
 ---
 
-## Status
+## Current Status
 
-**Phases 1–4 implemented with mock data.** Phases 5 (rehearsal) and the real  
-testbed (Task 3) are next. See [`demo_tasks.md`](demo_tasks.md) for details.
+**MVP v1.0** — All 4 pipeline steps implemented with mocked testbed data and full frontend UI.  
+Real testbed (Conpot + OpenPLC) auto-detected when connected — zero code changes required.
+
+Next priorities: Local LLM integration for natural-language Planner, persistent database, and full 12-agent roadmap. See [`tasks.md`](tasks.md).

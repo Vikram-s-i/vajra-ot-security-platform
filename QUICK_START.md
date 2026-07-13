@@ -1,249 +1,183 @@
-# Vajra-OT Demo - Quick Start Guide
+# Vajra-OT — Quick Start Guide
 
 ## What You're Getting
 
-A working **OT/ICS security assessment chatbot** that:
-- Discovers 5 simulated industrial devices
-- Identifies their functions (PLCs, SCADA, HMI, Historian)
-- Finds security vulnerabilities (default credentials, CVEs, misconfigs)
-- Generates prioritized fix recommendations
+An OT/ICS security assessment platform that:
+- Discovers 5 simulated industrial PLCs on a virtual network
+- Identifies vendors, models, firmware via Modbus/S7Comm/HTTP banner grabbing
+- Finds vulnerabilities (default credentials, missing auth, CVEs, insecure protocols)
+- Generates prioritized remediation plans
+- Renders a live SVG network topology graph that reacts to device status changes
 
-**All through a 4-turn conversation.**
+**All through a 4-turn conversation — or direct button clicks from the Chat Console.**
 
-**Data Source:** Currently uses **mocked testbed data** (no physical hardware needed). The system automatically detects if a real OT testbed is connected and switches to live data. See `TESTBED_FALLBACK_PATTERN.md` for details.
+---
 
 ## Installation (5 minutes)
 
-### 1. Prerequisites
+### Prerequisites
 ```bash
-# Check Python version (need 3.11+)
-python --version
-
-# Check Node.js (need 16+)
-node --version
+python --version   # Need 3.11+
+node --version     # Need 18+
 ```
 
-### 2. Install Backend Dependencies
+### Backend
 ```bash
-# Create virtual environment
+# 1. Create virtual environment
 python -m venv venv
 
-# Activate it
-# Windows:
-venv\Scripts\activate
-# Mac/Linux:
-source venv/bin/activate
+# 2. Activate it
+venv\Scripts\activate       # Windows
+# source venv/bin/activate  # Mac / Linux
 
-# Install dependencies
+# 3. Install Python dependencies
 pip install -r backend/requirements.txt
 ```
 
-### 3. Install Frontend Dependencies
+### Frontend
 ```bash
-cd chat-ui
+# Run from the PROJECT ROOT (c:\Coding\Vajra-OT)
 npm install
-cd ..
 ```
 
-## Running the Demo (30 seconds)
+---
 
-### Terminal 1: Start Backend
+## Running
+
+### Terminal 1 — Backend
 ```bash
 cd backend
 python main.py
 ```
-Should see: `Uvicorn running on http://127.0.0.1:8000`
-
-**Expected Console Output:**
+Expected output:
 ```
-INFO:agents.testbed_detector:⚠️  No testbed detected - falling back to mocked data
-INFO:orchestration.planner:⚠️  No testbed detected - using mocked data for demo
+INFO:  Uvicorn running on http://127.0.0.1:8000
+INFO:  ⚠️  No testbed detected — using mocked data for demo
 ```
-This is normal - the system gracefully falls back to mocked data when no physical testbed is connected.
+The `⚠️ No testbed` message is **normal** — the system uses simulated data when no physical OT hardware is connected.
 
-### Terminal 2: Start Chat UI
+### Terminal 2 — Frontend
 ```bash
-cd chat-ui
+# From the project root (c:\Coding\Vajra-OT)
 npm run dev
 ```
-Should see: `Local: http://localhost:5173`
-
-### Browser
-Open `http://localhost:5173`
-
-## The Demo Script
-
-Type these **4 messages** in order:
-
-### 1. Discovery
+Expected output:
 ```
-Scan my OT network
-```
-- System asks for authorization
-- Type: `y`
-- **Expected:** 5 devices discovered
-
-### 2. Identification
-```
-What do these devices do?
-```
-- **Expected:** Functional roles displayed
-  - Conveyor PLC (High criticality)
-  - Safety PLC (Critical criticality)
-  - Packaging HMI (Medium criticality)
-  - SCADA Server (High criticality)
-  - Historian (Medium criticality)
-
-### 3. Vulnerability Assessment
-```
-Any vulnerabilities?
-```
-- **Expected:** 3 security findings
-  - Critical: Default credentials on PLC
-  - High: Missing authentication on Safety PLC
-  - High: Outdated SCADA with known CVE
-
-### 4. Recommendations
-```
-How do I fix these?
-```
-- **Expected:** Prioritized remediation plans
-  - Action steps
-  - Estimated fix time
-  - Safety considerations
-
-## Verify It Works
-
-```bash
-# Run automated tests
-python tests/test_demo_agents.py
+VITE v6  ready in 312 ms
+→  Local:  http://localhost:5173
 ```
 
-Should see:
-```
-✅ ALL TESTS PASSED
-📊 Test Summary:
-  - 5 assets identified
-  - 11 vulnerabilities found
-  - 11 recommendations generated
-🎉 Demo MVP Agents Ready!
-```
-
-## Troubleshooting
-
-### Backend won't start
-```bash
-# Kill process on port 8000
-# Windows:
-netstat -ano | findstr :8000
-taskkill /PID <pid> /F
-
-# Mac/Linux:
-lsof -i :8000
-kill -9 <pid>
-```
-
-### Chat UI won't connect
-1. Check backend is running (Terminal 1)
-2. Refresh browser
-3. Check browser console (F12) for errors
-
-### Module import errors
-```bash
-# Make sure you're in the backend directory
-cd backend
-
-# Reinstall dependencies
-pip install -r requirements.txt
-```
-
-## What's Under the Hood
-
-### Agents (7 total)
-1. **Discovery Agent** - Finds devices on network
-2. **Asset Identification Agent** - Identifies vendor/model/firmware
-3. **Protocol Detection Agent** - Detects OT protocols (Modbus, OPC UA, S7Comm)
-4. **Process Intelligence Agent** - Infers what each device does
-5. **Vulnerability Assessment Agent** - Finds security issues
-6. **Severity Tagger** - Tags findings by criticality
-7. **Recommendation Agent** - Generates fix plans
-
-### Data Flow
-```
-Discovery → Identification → Protocol Detection → 
-Process Intelligence → Vulnerability Assessment → 
-Severity Tagging → Prioritization → Recommendations
-```
-
-### Mocked Data
-Currently uses **simulated testbed data** (no physical devices needed):
-- 5 industrial assets (PLCs, SCADA, HMI, Historian)
-- 3 planted vulnerabilities (always detected)
-- Realistic vendor/model/firmware data
-
-## File Guide
-
-```
-agents/                    # All 7 agent implementations
-  ├── mocked_data.py      # Simulated testbed data
-  └── ...                 # Individual agent files
-
-backend/
-  └── main.py             # FastAPI backend + WebSocket
-
-chat-ui/
-  └── src/App.jsx         # React chat interface
-
-orchestration/
-  └── planner.py          # Chains all agents together
-
-tests/
-  └── test_demo_agents.py # Automated test suite
-
-testbed/
-  └── TESTING_GUIDE.md  # Detailed testing guide
-```
-
-## Next Steps
-
-### For Testing
-Read the full testing guide: `testbed/TESTING_GUIDE.md`
-
-### For Development
-- See architecture: `tasks.md` (full platform)
-- See demo scope: `demo_tasks.md`
-- See implementation summary: `IMPLEMENTATION_SUMMARY.md`
-
-## Success Criteria
-
-✅ Backend starts without errors
-✅ Chat UI loads and connects
-✅ All 4 demo steps complete
-✅ 3 vulnerabilities found
-✅ Recommendations display correctly
-✅ Automated tests pass
-
-**If all ✅, you're ready to demo!**
-
-## Demo Tips
-
-1. **Start clean**: Fresh browser, no console errors
-2. **Go slow**: Let agent status updates play out
-3. **Show the cards**: The rich UI cards are the payoff
-4. **Explain the flow**: "4 steps, no manual work"
-5. **Highlight criticality**: Safety PLC gets higher priority
-6. **Show prioritization**: Fixes ranked by impact/effort
-
-## Questions?
-
-Check the detailed guides:
-- Team testing: `testbed/TESTING_GUIDE.md`
-- Implementation details: `IMPLEMENTATION_SUMMARY.md`
-- Full architecture: `tasks.md`
-- Demo scope: `demo_tasks.md`
+Open **http://localhost:5173** in your browser.
 
 ---
 
-**Total setup time: 5 minutes**
-**Total demo time: 2 minutes**
-**Total wow factor: Maximum** 🎉
+## The 4-Step Demo Script
+
+Click the suggestion bubbles in the Chat Console **in order**, or type the messages manually:
+
+### Step 1 — Discover Assets
+Click: **🔍 Step 1: Discover Assets**  
+Or type: `Discover all ICS/SCADA assets on the network`
+
+- System asks for authorization → type `y`
+- **Expected:** 5 PLCs discovered, topology graph draws
+- Dashboard KPIs update: Total Assets = 5
+
+### Step 2 — Identify Vendors & Roles
+Click: **⚙️ Step 2: Identify Vendors & Roles**  
+Or type: `Enrich active assets and identify their functional process roles`
+
+- **Expected:** Vendor/model/firmware for all 5 devices
+- Topology node sub-labels update to show model names
+- Each device gets a Purdue model zone assignment
+
+### Step 3 — Assess Vulnerabilities
+Click: **🛡️ Step 3: Assess Vulnerabilities**  
+Or type: `Perform a vulnerability assessment against the enriched assets`
+
+- **Expected:** 26 security findings (3 Critical, 8 High, 11 Medium, 4 Low)
+- Vulnerability Database page populates
+- Dashboard vuln count updates
+
+### Step 4 — Generate Remediation Plan
+Click: **📋 Step 4: Generate Remediation Plan**  
+Or type: `Generate prioritized remediation and mitigation recommendations for these findings`
+
+- **Expected:** 4 prioritized remediation plans ranked by risk-reduction impact
+- Each plan includes step-by-step implementation guidance
+
+---
+
+## Simulation Lab
+
+Click the **🧪 button** in the top navigation bar to open the Simulation Lab.
+
+- **Toggle device ONLINE/OFFLINE** — click the green/red status button next to any device
+- The topology graph node immediately turns gray (offline) or colored (online)
+- A toast alert fires: `⚠️ Device Offline: plc-conveyor-01 has become INACTIVE!`
+- Background threat alerts fire every 8 seconds after discovery is complete
+
+---
+
+## Connecting a Real Testbed
+
+The system auto-detects if OT services are running locally on known ports:
+
+```bash
+# Start Conpot honeypots (simulated PLCs)
+conpot --template modbus -p 5020
+conpot --template http -p 8080
+
+# Start OpenPLC Runtime (safety PLC simulator)
+# → http://localhost:8080 with default login openplc/openplc
+
+# Verify services
+nc -zv 127.0.0.1 5020
+curl http://127.0.0.1:8080
+```
+
+When any of ports `502, 5020, 102, 1020, 8080, 4840` are open, the backend switches to **real testbed mode** automatically:
+```
+INFO:  ✅ Real testbed detected — 3 OT services available
+```
+
+No code changes required.
+
+---
+
+## Expected Device Names
+
+The following device hostnames are used throughout the system. All labels in the topology graph, simulation lab, and chat responses use these exact names:
+
+| Hostname | IP | Vendor | Model | Role |
+|----------|----|--------|-------|------|
+| `plc-conveyor-01` | 192.168.10.10 | Siemens | S7-1200 CPU 1212C | Conveyor & Material Transport |
+| `plc-packaging-02` | 192.168.10.11 | Schneider Electric | Modicon M221 | Packaging Station |
+| `plc-assembly-03` | 192.168.10.20 | WAGO | PFC200 (750-8212) | Robotic Assembly Cell |
+| `plc-safety-04` | 192.168.10.30 | Raspberry Pi | OpenPLC Runtime v3 | Safety & Alarms |
+| `honeypot-05` | 192.168.10.50 | Conpot | Simulated Siemens PLC/HMI | Deception / Honeypot |
+
+---
+
+## Troubleshooting
+
+| Issue | Fix |
+|-------|-----|
+| `WebSocket connection closed` immediately | Make sure `cd backend && python main.py` is running |
+| Assets show 0 on dashboard | Run Step 1 (Discover) from the Chat Console — assets persist until tab close |
+| Graph shows no nodes | Either run Step 1 scan, or toggle **Demo Mode** off → **Live Mode** |
+| Topology shows wrong hostnames | Check that backend returned JSON with `hostname` field — graph always uses hostname as primary label |
+| Chat started at Step 4 / Step 6 | This was a bug (fixed v1.0): pipline bubbles now track current chat messages, not global state |
+
+---
+
+## Key Files
+
+| File / Directory | Description |
+|-----------------|-------------|
+| `src/app/App.tsx` | React frontend (all pages, components, WebSocket client) |
+| `backend/main.py` | FastAPI server + WebSocket endpoint |
+| `orchestration/planner.py` | Pipeline orchestrator (keyword intent detection) |
+| `agents/mocked_data.py` | All simulated device, protocol, and vulnerability data |
+| `agents/testbed_detector.py` | OT port availability probing |
+| `TECHNICAL_REPORT.md` | Full agent architecture and implementation details |

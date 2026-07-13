@@ -2460,6 +2460,8 @@ export default function App() {
         clearTimeout(reconnectTimeoutRef.current);
         reconnectTimeoutRef.current = null;
       }
+      // Send chat history so backend Planner session is populated
+      syncSessionWithBackend(messages);
     };
 
     socket.onclose = () => {
@@ -2485,7 +2487,7 @@ export default function App() {
         console.error("Failed to parse socket message", err);
       }
     };
-  }, [handleIncomingEvent]);
+  }, [handleIncomingEvent, messages, syncSessionWithBackend]);
 
   useEffect(() => {
     connectWS();
@@ -2565,6 +2567,22 @@ export default function App() {
     }
   }, []);
 
+  const syncSessionWithBackend = useCallback((chatMessages: Message[]) => {
+    if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
+      wsRef.current.send(JSON.stringify({
+        type: "sync_session",
+        history: chatMessages.map(m => ({
+          role: m.role,
+          content: m.content,
+          devices: m.devices,
+          assets: m.assets,
+          findings: m.findings,
+          recommendations: m.recommendations
+        }))
+      }));
+    }
+  }, []);
+
   const selectConv = useCallback((id: string) => {
     // 1. Save current chat history before leaving
     saveMessagesToStorage(activeConvId, messages);
@@ -2575,13 +2593,36 @@ export default function App() {
     setCurrentPage("chat");
 
     // 3. Load chat history for the newly selected conversation from localStorage
+    let loadedMessages: Message[] = [];
     try {
       const saved = localStorage.getItem(`vajra-chat-history-${id}`);
-      setMessages(saved ? JSON.parse(saved).map((m: any) => ({ ...m, timestamp: new Date(m.timestamp) })) : []);
+      loadedMessages = saved ? JSON.parse(saved).map((m: any) => ({ ...m, timestamp: new Date(m.timestamp) })) : [];
     } catch {
-      setMessages([]);
+      loadedMessages = [];
     }
-  }, [activeConvId, messages]);
+    setMessages(loadedMessages);
+
+    // 4. Restore active dashboard states from message payloads
+    let restoredDevices: any[] = [];
+    let restoredAssets: any[] = [];
+    let restoredVulns: any[] = [];
+    let restoredRecs: any[] = [];
+
+    loadedMessages.forEach(m => {
+      if (m.devices && m.devices.length > 0) restoredDevices = m.devices;
+      if (m.assets && m.assets.length > 0) restoredAssets = m.assets;
+      if (m.findings && m.findings.length > 0) restoredVulns = m.findings;
+      if (m.recommendations && m.recommendations.length > 0) restoredRecs = m.recommendations;
+    });
+
+    setDiscoveredDevices(restoredDevices);
+    setEnrichedAssets(restoredAssets);
+    setVulnerabilities(restoredVulns);
+    setRecommendations(restoredRecs);
+
+    // 5. Synchronize history with backend so the local model is aware of the previous turns
+    syncSessionWithBackend(loadedMessages);
+  }, [activeConvId, messages, syncSessionWithBackend]);
 
   // Delete a conversation from the sidebar and wipe its stored messages
   const deleteConv = useCallback((id: string) => {
@@ -2591,6 +2632,10 @@ export default function App() {
     if (activeConvId === id) {
       setActiveConvId(null);
       setMessages([]);
+      setDiscoveredDevices([]);
+      setEnrichedAssets([]);
+      setVulnerabilities([]);
+      setRecommendations([]);
       setCurrentPage("chat");
     }
   }, [activeConvId]);
@@ -2632,6 +2677,7 @@ export default function App() {
     } catch { /* ignore */ }
     
     setMessages([]);
+    syncSessionWithBackend([]);
 
     // Reconnect to backend to start a fresh Planner session
     if (wsRef.current) {

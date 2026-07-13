@@ -660,3 +660,32 @@ Current Live Session State:
                 "**Recommended:** Start with Phase 1 network discovery to build asset inventory."
             ),
         }
+
+    def sync_session(self, history: list):
+        """Rebuild conversation history and session states from frontend message log."""
+        self.conversation_history = []
+        
+        # Reset session states
+        self.session_data["discovered_assets"] = []
+        self.session_data["process_enriched_assets"] = []
+        self.session_data["prioritized_findings"] = []
+        self.session_data["recommendations"] = []
+        
+        for m in history:
+            role = m.get("role")
+            content = m.get("content")
+            if not role or not content:
+                continue
+                
+            self.conversation_history.append({"role": role, "content": content})
+            
+            # Load states from nested message payloads
+            if role == "assistant":
+                if m.get("devices"):
+                    self.session_data["discovered_assets"] = m.get("devices")
+                if m.get("assets"):
+                    self.session_data["process_enriched_assets"] = m.get("assets")
+                if m.get("findings"):
+                    self.session_data["prioritized_findings"] = m.get("findings")
+                if m.get("recommendations"):
+                    self.session_data["recommendations"] = m.get("recommendations")

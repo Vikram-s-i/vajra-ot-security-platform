@@ -125,6 +125,10 @@ async def chat(websocket: WebSocket):
             raw = await websocket.receive_text()
             try:
                 payload = json.loads(raw)
+                if isinstance(payload, dict) and payload.get("type") == "sync_session":
+                    planner.sync_session(payload.get("history", []))
+                    logger.info("Session %s synced with %d messages", session_id, len(payload.get("history", [])))
+                    continue
                 user_msg = payload.get("message", "")
             except (json.JSONDecodeError, AttributeError):
                 user_msg = raw

@@ -9,7 +9,7 @@ import {
   X, Download, ExternalLink, Eye, Award,
   ChevronDown, Database, Terminal, Share2,
   Search, ThumbsUp, ThumbsDown, ShieldAlert,
-  Zap, Plus, Pin, MessageSquare, Edit2,
+  Zap, Plus, Pin, MessageSquare, Edit2, Trash2,
   Gauge, Wifi as WifiIcon, FlaskConical, AlertOctagon,
 } from "lucide-react";
 
@@ -56,16 +56,7 @@ const TARGET_ENV = {
 
 interface ConvItem { id: string; title: string; time: string; pinned?: boolean; }
 
-const CONVERSATIONS: ConvItem[] = [
-  { id: "c1", title: "Weekly OT Security Scan",       time: "Today",     pinned: true  },
-  { id: "c2", title: "PLC Firmware Assessment",        time: "Today",     pinned: true  },
-  { id: "c3", title: "Modbus Protocol Audit",          time: "Yesterday"               },
-  { id: "c4", title: "SCADA Vulnerability Report",     time: "Yesterday"               },
-  { id: "c5", title: "Network Segmentation Review",    time: "Jun 30"                  },
-  { id: "c6", title: "ICS Asset Inventory",            time: "Jun 28"                  },
-  { id: "c7", title: "Siemens PLC CVE Analysis",       time: "Jun 25"                  },
-  { id: "c8", title: "HMI Access Control Review",      time: "Jun 22"                  },
-];
+// No static placeholder conversations — the sidebar is populated only by real user sessions
 
 // ─── Suggestion Prompts ───────────────────────────────────────────────────────
 
@@ -130,6 +121,16 @@ const RECS = [
   { p: 2, title: "Purdue Model Network Segmentation",   cat: "Network",        time: "3 days",  diff: "Hard",   risk: 28, impact: "Eliminates lateral movement paths between IT/OT zones.",           steps: ["Deploy industrial firewall between DMZ and OT zones", "Configure per IEC 62443 SL2", "Restrict inter-zone traffic to required ports only", "Deploy OT-specific IDS for visibility"] },
   { p: 3, title: "Modbus Authentication Controls",      cat: "Access Control", time: "1 day",   diff: "Medium", risk: 22, impact: "Blocks unauthorised command injection to 18 field devices.",       steps: ["Deploy Modbus proxy firewall inline", "Create IP allowlists for authorised sources", "Block FC 5/6/15/16 from untrusted hosts", "Integrate anomaly detection into SIEM"] },
   { p: 4, title: "Enable TLS on MQTT Broker",           cat: "Encryption",     time: "2 hours", diff: "Easy",   risk: 15, impact: "Encrypts all IoT comms; eliminates credential exposure.",          steps: ["Generate TLS certs via internal CA", "Update broker for mTLS on port 8883", "Update all client configs", "Disable plaintext port 1883"] },
+];
+
+// ─── Demo Assets (used in Dashboard / Topology / VulnDB when no real scan has run) ───
+
+const DEMO_ASSETS = [
+  { id: "asset-001", hostname: "plc-conveyor-01",  ip: "192.168.10.10", vendor: "Siemens",            model: "S7-1200 CPU 1212C",           criticality: "Critical", status: "active", protocols: ["Modbus TCP", "S7Comm"] },
+  { id: "asset-002", hostname: "plc-packaging-02", ip: "192.168.10.11", vendor: "Schneider Electric",  model: "Modicon M221 (TM221CE16R)",   criticality: "High",     status: "active", protocols: ["Modbus TCP"] },
+  { id: "asset-003", hostname: "plc-assembly-03",  ip: "192.168.10.20", vendor: "WAGO",               model: "PFC200 (750-8212)",           criticality: "Medium",   status: "active", protocols: ["Modbus TCP", "SNMP"] },
+  { id: "asset-004", hostname: "plc-safety-04",    ip: "192.168.10.30", vendor: "Raspberry Pi",       model: "Pi 4 / OpenPLC Runtime v3",  criticality: "Critical", status: "active", protocols: ["Modbus TCP"] },
+  { id: "asset-005", hostname: "honeypot-05",      ip: "192.168.10.50", vendor: "Conpot",             model: "Simulated Siemens PLC/HMI",  criticality: "Low",      status: "active", protocols: ["S7Comm"] }
 ];
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
@@ -898,7 +899,7 @@ function SectionLabel({ children }: { children: React.ReactNode }) {
 function Sidebar({
   isDark, onToggleTheme, currentPage, onNavigate,
   activeConvId, onSelectConv, onNewChat, onMobileClose,
-  savedConvs = [],
+  savedConvs = [], onDeleteConv, onRenameConv,
 }: {
   isDark: boolean;
   onToggleTheme: () => void;
@@ -909,14 +910,26 @@ function Sidebar({
   onNewChat: () => void;
   onMobileClose?: () => void;
   savedConvs?: ConvItem[];
+  onDeleteConv?: (id: string) => void;
+  onRenameConv?: (id: string, newTitle: string) => void;
 }) {
   const [searchQuery, setSearchQuery] = useState("");
+  const [renamingId, setRenamingId] = useState<string | null>(null);
+  const [renameVal, setRenameVal] = useState("");
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
-  // Combine saved live conversations with static ones (deduplicated)
-  const allConvs = [
-    ...savedConvs,
-    ...CONVERSATIONS.filter(c => !savedConvs.some(s => s.id === c.id))
-  ];
+  function startRename(c: ConvItem) {
+    setRenamingId(c.id);
+    setRenameVal(c.title);
+  }
+
+  function commitRename(id: string) {
+    if (renameVal.trim() && onRenameConv) onRenameConv(id, renameVal.trim());
+    setRenamingId(null);
+  }
+
+  // Only real user-created sessions are shown
+  const allConvs = [...savedConvs];
 
   const pinned = allConvs.filter(c => c.pinned);
   const recent = allConvs.filter(c => !c.pinned).filter(c =>
@@ -925,6 +938,88 @@ function Sidebar({
   const filteredPinned = pinned.filter(c =>
     !searchQuery || c.title.toLowerCase().includes(searchQuery.toLowerCase())
   );
+
+  // Shared conv item renderer
+  const ConvRow = ({ c }: { c: ConvItem }) => {
+    const isActive = activeConvId === c.id;
+    const isRenaming = renamingId === c.id;
+    const isConfirming = confirmDeleteId === c.id;
+
+    return (
+      <div key={c.id} className={`group relative rounded-lg transition-colors ${
+        isActive ? "bg-primary/13" : "hover:bg-secondary/60"
+      }`}>
+        {isConfirming ? (
+          <div className="px-3 py-2">
+            <p className="text-[12px] text-red-400 font-semibold mb-1.5">Delete this chat?</p>
+            <div className="flex gap-1.5">
+              <button
+                onClick={() => { onDeleteConv?.(c.id); setConfirmDeleteId(null); }}
+                className="flex-1 text-[11px] py-1 rounded-md bg-red-500/20 text-red-400 hover:bg-red-500/30 font-bold transition-colors border border-red-500/30"
+              >Delete</button>
+              <button
+                onClick={() => setConfirmDeleteId(null)}
+                className="flex-1 text-[11px] py-1 rounded-md bg-secondary/80 text-muted-foreground hover:text-foreground transition-colors border border-border"
+              >Cancel</button>
+            </div>
+          </div>
+        ) : isRenaming ? (
+          <div className="px-3 py-2">
+            <input
+              autoFocus
+              value={renameVal}
+              onChange={e => setRenameVal(e.target.value)}
+              onKeyDown={e => {
+                if (e.key === "Enter") commitRename(c.id);
+                if (e.key === "Escape") setRenamingId(null);
+              }}
+              className="w-full text-[13px] bg-secondary/80 border border-primary/40 rounded px-2 py-1 outline-none text-foreground"
+            />
+            <div className="flex gap-1.5 mt-1.5">
+              <button
+                onClick={() => commitRename(c.id)}
+                className="flex-1 text-[11px] py-1 rounded-md bg-primary/20 text-primary hover:bg-primary/30 font-bold transition-colors border border-primary/30"
+              >Save</button>
+              <button
+                onClick={() => setRenamingId(null)}
+                className="flex-1 text-[11px] py-1 rounded-md bg-secondary/80 text-muted-foreground hover:text-foreground transition-colors border border-border"
+              >Cancel</button>
+            </div>
+          </div>
+        ) : (
+          <button
+            onClick={() => { onSelectConv(c.id); onNavigate("chat"); onMobileClose?.(); }}
+            className="w-full flex items-start gap-2.5 px-3 py-2 rounded-lg text-sm"
+          >
+            <MessageSquare className="w-3.5 h-3.5 flex-shrink-0 mt-0.5 opacity-50"/>
+            <span className="flex-1 min-w-0 text-left">
+              <span className={`block truncate text-[13px] ${ isActive ? "font-semibold text-foreground" : "text-foreground/80 group-hover:text-foreground"}`}>{c.title}</span>
+              <span className="text-[11px] text-muted-foreground">{c.time}</span>
+            </span>
+            {/* Action buttons — only visible on hover */}
+            <div className="flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity ml-1">
+              <span
+                role="button"
+                title="Rename"
+                onClick={e => { e.stopPropagation(); startRename(c); }}
+                className="p-1 rounded hover:bg-secondary/80 text-muted-foreground hover:text-foreground cursor-pointer"
+              >
+                <Edit2 className="w-3 h-3"/>
+              </span>
+              <span
+                role="button"
+                title="Delete"
+                onClick={e => { e.stopPropagation(); setConfirmDeleteId(c.id); }}
+                className="p-1 rounded hover:bg-red-500/20 text-muted-foreground hover:text-red-400 cursor-pointer"
+              >
+                <Trash2 className="w-3 h-3"/>
+              </span>
+            </div>
+          </button>
+        )}
+      </div>
+    );
+  };
 
   return (
     <div className="flex flex-col h-full" style={{ background: "var(--sidebar)" }}>
@@ -1021,43 +1116,27 @@ function Sidebar({
           <div>
             <SectionLabel><Pin className="w-3 h-3 inline-block mr-1 mb-0.5"/>Pinned</SectionLabel>
             <div className="space-y-0.5">
-              {filteredPinned.map(c => (
-                <button key={c.id}
-                  onClick={() => { onSelectConv(c.id); onNavigate("chat"); onMobileClose?.(); }}
-                  className={`w-full flex items-start gap-2.5 px-3 py-2 rounded-lg text-sm transition-colors group ${
-                    activeConvId === c.id ? "bg-primary/13 text-foreground" : "hover:bg-secondary/60 text-muted-foreground hover:text-foreground"
-                  }`}>
-                  <MessageSquare className="w-3.5 h-3.5 flex-shrink-0 mt-0.5 opacity-60"/>
-                  <span className="flex-1 min-w-0 text-left">
-                    <span className="block truncate text-[13px] font-medium text-foreground">{c.title}</span>
-                    <span className="text-[11px] text-muted-foreground">{c.time}</span>
-                  </span>
-                </button>
-              ))}
+              {filteredPinned.map(c => <ConvRow key={c.id} c={c}/>)}
             </div>
           </div>
         )}
 
         {/* ── Recent chats ── */}
-        {recent.length > 0 && (
+        {recent.length > 0 ? (
           <div>
             <SectionLabel>Recent</SectionLabel>
             <div className="space-y-0.5">
-              {recent.map(c => (
-                <button key={c.id}
-                  onClick={() => { onSelectConv(c.id); onNavigate("chat"); onMobileClose?.(); }}
-                  className={`w-full flex items-start gap-2.5 px-3 py-2 rounded-lg text-sm transition-colors group ${
-                    activeConvId === c.id ? "bg-primary/13 text-foreground" : "hover:bg-secondary/60 text-muted-foreground hover:text-foreground"
-                  }`}>
-                  <MessageSquare className="w-3.5 h-3.5 flex-shrink-0 mt-0.5 opacity-40"/>
-                  <span className="flex-1 min-w-0 text-left">
-                    <span className="block truncate text-[13px] text-foreground/80 group-hover:text-foreground">{c.title}</span>
-                    <span className="text-[11px] text-muted-foreground">{c.time}</span>
-                  </span>
-                </button>
-              ))}
+              {recent.map(c => <ConvRow key={c.id} c={c}/>)}
             </div>
           </div>
+        ) : (
+          allConvs.length === 0 && (
+            <div className="px-3 py-4 text-center">
+              <MessageSquare className="w-7 h-7 text-muted-foreground/30 mx-auto mb-2"/>
+              <p className="text-[12px] text-muted-foreground/60">No saved chats yet.</p>
+              <p className="text-[11px] text-muted-foreground/40 mt-1">Start a new chat to begin.</p>
+            </div>
+          )
         )}
 
         {/* ── Target Environment ── */}
@@ -1441,10 +1520,13 @@ function NetworkTopologyGraph({ isDark, assets }: { isDark: boolean; assets?: an
     if (matchedAsset) {
       const isOffline = matchedAsset.status === "inactive" || matchedAsset.status === "offline";
       
-      // Use model if available (after enrichment step), else show ip:hostname
-      const label = matchedAsset.model 
-        ? matchedAsset.model.split(" ").slice(0, 3).join(" ")  // trim long model strings
-        : (matchedAsset.hostname || n.label);
+      // Primary label: always the scanned hostname (consistent with sim lab)
+      const label = matchedAsset.hostname || matchedAsset.name || n.label;
+      
+      // Sub-label: show model/vendor if enriched, else show IP or criticality
+      const enrichedSub = matchedAsset.model
+        ? `${matchedAsset.vendor ? matchedAsset.vendor.split(" ")[0] + " " : ""}${matchedAsset.model.split(" ").slice(0, 2).join(" ")}`
+        : (matchedAsset.ip || null);
       
       // Derive criticality color even from Step 1 (before enrichment)
       const crit = matchedAsset.criticality || (() => {
@@ -1462,7 +1544,7 @@ function NetworkTopologyGraph({ isDark, assets }: { isDark: boolean; assets?: an
       return {
         ...n,
         label,
-        sub: isOffline ? "OFFLINE" : (matchedAsset.ip ? matchedAsset.ip : crit.toUpperCase()),
+        sub: isOffline ? "OFFLINE" : (enrichedSub || (matchedAsset.ip ? matchedAsset.ip : crit.toUpperCase())),
         color: isOffline ? "#64748B" : (critColor[crit] || n.color),
         isOffline,
         matched: true
@@ -1510,7 +1592,9 @@ function NetworkTopologyGraph({ isDark, assets }: { isDark: boolean; assets?: an
               <path d="M 35 0 L 0 0 0 35" fill="none" stroke={gridStroke} strokeWidth="0.8"/>
             </pattern>
             {visibleEdges.map((e, i) => {
-              const f = getNode(e.from); const t = getNode(e.to);
+              const f = TOPO_NODES.find(n => n.id === e.from);
+              const t = TOPO_NODES.find(n => n.id === e.to);
+              if (!f || !t) return null;
               return (
                 <linearGradient key={i} id={`eg${i}`} x1={f.x} y1={f.y} x2={t.x} y2={t.y} gradientUnits="userSpaceOnUse">
                   <stop offset="0%" stopColor={f.color} stopOpacity="0.5"/>
@@ -1534,7 +1618,9 @@ function NetworkTopologyGraph({ isDark, assets }: { isDark: boolean; assets?: an
 
           {/* Edges */}
           {visibleEdges.map((e, i) => {
-            const f = getNode(e.from); const t = getNode(e.to);
+            const f = TOPO_NODES.find(n => n.id === e.from);
+            const t = TOPO_NODES.find(n => n.id === e.to);
+            if (!f || !t) return null;
             const isHov = hovered === e.from || hovered === e.to;
             const mx = (f.x + t.x) / 2; const my = (f.y + t.y) / 2;
             return (
@@ -1553,9 +1639,11 @@ function NetworkTopologyGraph({ isDark, assets }: { isDark: boolean; assets?: an
 
           {/* Flow particles along edges */}
           {visibleEdges.map((e, i) => {
-            const f = getNode(e.from); const t = getNode(e.to);
+            const f = TOPO_NODES.find(n => n.id === e.from);
+            const t = TOPO_NODES.find(n => n.id === e.to);
+            if (!f || !t || f.x == null || f.y == null || t.x == null || t.y == null) return null;
             return (
-              <motion.circle key={`fp${i}`} cx={f.x} cy={f.y} r="3.2" fill={e.color} fillOpacity="0.75"
+              <motion.circle key={`fp${i}`} cx={f.x} cy={f.y} r={3.2} fill={e.color} fillOpacity={0.75}
                 animate={{ cx: [f.x, t.x, t.x], cy: [f.y, t.y, t.y], opacity: [0, 0.9, 0] }}
                 transition={{ duration: 2.8, repeat: Infinity, delay: i * 0.42, ease: "easeInOut" }}/>
             );
@@ -1754,7 +1842,7 @@ function DashboardPage({
         {/* Topology + Alerts row */}
         <div className="grid grid-cols-1 xl:grid-cols-3 gap-4">
           <div className="xl:col-span-2">
-            <NetworkTopologyGraph isDark={isDark} assets={showDemo ? demoAssets : (enrichedAssets && enrichedAssets.length > 0 ? enrichedAssets : discoveredDevices)}/>
+            <NetworkTopologyGraph isDark={isDark} assets={showDemo ? DEMO_ASSETS : (enrichedAssets && enrichedAssets.length > 0 ? enrichedAssets : discoveredDevices)}/>
           </div>
 
           {/* Recent Alerts */}
@@ -2001,15 +2089,6 @@ function setSessionItem(key: string, val: any) {
     sessionStorage.setItem(key, JSON.stringify(val));
   } catch {}
 }
-
-// Global Demo Assets definition
-const DEMO_ASSETS = [
-  { id: "asset-001", hostname: "plc-01-conveyor", vendor: "Siemens", model: "S7-1200", criticality: "Critical", status: "active", protocols: ["Modbus TCP", "S7Comm"] },
-  { id: "asset-002", hostname: "plc-02-packaging", vendor: "Schneider Electric", model: "Modicon M221", criticality: "High", status: "active", protocols: ["Modbus TCP"] },
-  { id: "asset-003", hostname: "plc-03-assembly", vendor: "WAGO", model: "PFC200", criticality: "Medium", status: "active", protocols: ["Modbus TCP", "SNMP"] },
-  { id: "asset-004", hostname: "plc-04-safety", vendor: "Raspberry Pi", model: "OpenPLC", criticality: "Critical", status: "active", protocols: ["Modbus TCP"] },
-  { id: "asset-005", hostname: "dcs-honeypot", vendor: "Conpot", model: "Simulated S7", criticality: "Low", status: "active", protocols: ["S7Comm"] }
-];
 
 // Helper to write messages to storage safely
 function saveMessagesToStorage(convId: string | null, msgs: Message[]) {
@@ -2495,18 +2574,31 @@ export default function App() {
     setMobileSidebar(false);
     setCurrentPage("chat");
 
-    // 3. Load chat history for the newly selected conversation
-    if (id.startsWith("live-")) {
-      try {
-        const saved = localStorage.getItem(`vajra-chat-history-${id}`);
-        setMessages(saved ? JSON.parse(saved).map((m: any) => ({ ...m, timestamp: new Date(m.timestamp) })) : []);
-      } catch {
-        setMessages([]);
-      }
-    } else {
-      setMessages(getDummyMessages(id));
+    // 3. Load chat history for the newly selected conversation from localStorage
+    try {
+      const saved = localStorage.getItem(`vajra-chat-history-${id}`);
+      setMessages(saved ? JSON.parse(saved).map((m: any) => ({ ...m, timestamp: new Date(m.timestamp) })) : []);
+    } catch {
+      setMessages([]);
     }
   }, [activeConvId, messages]);
+
+  // Delete a conversation from the sidebar and wipe its stored messages
+  const deleteConv = useCallback((id: string) => {
+    setSavedConvs(prev => prev.filter(c => c.id !== id));
+    try { localStorage.removeItem(`vajra-chat-history-${id}`); } catch {}
+    // If it was the active conversation, start a fresh chat
+    if (activeConvId === id) {
+      setActiveConvId(null);
+      setMessages([]);
+      setCurrentPage("chat");
+    }
+  }, [activeConvId]);
+
+  // Rename a conversation in the sidebar list
+  const renameConv = useCallback((id: string, newTitle: string) => {
+    setSavedConvs(prev => prev.map(c => c.id === id ? { ...c, title: newTitle } : c));
+  }, []);
 
   function newChat() {
     // Save current session to sidebar history before clearing
@@ -2557,6 +2649,8 @@ export default function App() {
     onSelectConv: selectConv,
     onNewChat: newChat,
     savedConvs,
+    onDeleteConv: deleteConv,
+    onRenameConv: renameConv,
   };
 
   return (

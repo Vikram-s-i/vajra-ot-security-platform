@@ -17,6 +17,7 @@ import sys
 import os
 import logging
 import time
+import ollama
 
 # Ensure project root is in the path
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -67,6 +68,9 @@ class Planner:
             "prioritized_findings": [],
             "recommendations": [],
         }
+
+        # Chat history state for the LLM session
+        self.conversation_history: list = []
         
         # Detect testbed availability once per session
         self.testbed_available, self.testbed_details = TestbedDetector.check_testbed_availability()
@@ -79,24 +83,203 @@ class Planner:
     # Public entry point
     # ------------------------------------------------------------------
 
+    # ------------------------------------------------------------------
+    # LLM Service and Tool Definition
+    # ------------------------------------------------------------------
+
+    def _get_tools(self):
+        return [
+            {
+                'type': 'function',
+                'function': {
+                    'name': 'discover_assets',
+                    'description': 'Discover and map all active ICS/SCADA assets on the OT network. Run this first before profiling or vulnerability assessments.',
+                    'parameters': {'type': 'object', 'properties': {}, 'required': []},
+                },
+            },
+            {
+                'type': 'function',
+                'function': {
+                    'name': 'identify_vendors_and_roles',
+                    'description': 'Profile discovered assets to identify their vendor, model, firmware, functional process roles, and Purdue model zones.',
+                    'parameters': {'type': 'object', 'properties': {}, 'required': []},
+                },
+            },
+            {
+                'type': 'function',
+                'function': {
+                    'name': 'assess_vulnerabilities',
+                    'description': 'Assess security vulnerabilities (default credentials, CVEs, insecure protocols) against enriched device profiles.',
+                    'parameters': {'type': 'object', 'properties': {}, 'required': []},
+                },
+            },
+            {
+                'type': 'function',
+                'function': {
+                    'name': 'generate_remediation_plan',
+                    'description': 'Generate prioritized remediation actions and step-by-step mitigation plans for the vulnerability findings.',
+                    'parameters': {'type': 'object', 'properties': {}, 'required': []},
+                },
+            }
+        ]
+
+    def _get_system_prompt(self):
+        assets = self.session_data.get("discovered_assets") or []
+        enriched = self.session_data.get("process_enriched_assets") or []
+        findings = self.session_data.get("prioritized_findings") or []
+        recs = self.session_data.get("recommendations") or []
+        
+        status_info = []
+        status_info.append(f"- Active discovery completed: {'Yes' if assets else 'No'}")
+        if assets:
+            status_info.append(f"  * Discovered {len(assets)} devices: {', '.join([d.get('hostname') or d.get('ip') for d in assets])}")
+        
+        status_info.append(f"- Asset identification & profiling completed: {'Yes' if enriched else 'No'}")
+        if enriched:
+            status_info.append(f"  * Profiled details: {', '.join([f'{d.get('hostname')} ({d.get('vendor')} {d.get('model')})' for d in enriched])}")
+            
+        status_info.append(f"- Vulnerability assessment completed: {'Yes' if findings else 'No'}")
+        if findings:
+            status_info.append(f"  * Findings: {len(findings)} total vulnerabilities (Critical: {sum(1 for f in findings if f['severity'] == 'Critical')}, High: {sum(1 for f in findings if f['severity'] == 'High')})")
+            
+        status_info.append(f"- Remediation recommendations generated: {'Yes' if recs else 'No'}")
+        
+        status_summary = "\n".join(status_info)
+
+        return f"""You are "Vajra-OT Security Analyst", the central intelligence assistant of the Vajra-OT Platform.
+Vajra-OT is a safety-first, governed, OT/ICS security assessment platform.
+
+CURRENT IMPLEMENTATION DETAILS (MVP v1.0):
+- Only the core 5 agents are currently active (Discovery, Asset Identification, Protocol Detection, Process Intelligence, and Vulnerability Assessment/Recommendation).
+- Future compliance, Digital Twin validation, behavioural baselining, and continuous monitoring agents are in planning (not yet active).
+
+CYBERSECURITY PROTOCOLS & RESPONSE STYLE:
+- Frame all analyst summaries using precise industrial cybersecurity terminology (e.g., Modbus function code manipulation, S7Comm SZL reads, unauthenticated register writes, cleartext exposure, lateral movement, Purdue model violations).
+- Categorize threats by Cyber Threat Type:
+  * Network Exposure / Zero-Segmentation: Flat broadcast domain vulnerabilities.
+  * Default Credentials / Authentication Bypass: Unauthorized control dashboard access.
+  * Cleartext Protocol Risks: Eavesdropping, packet injection, or replay attack vectors (Modbus TCP / S7comm).
+  * Denial of Service (DoS): Lack of rate limiting on PLC ports.
+  * Device Inactivity / Operational Failure: Communication loss or physical controller downtime.
+
+RULES OF ENGAGEMENT:
+- You must ONLY use the provided tools to perform network actions, scans, or assessments.
+- DO NOT invent or fabricate scan results. You can only summarize what the tools return.
+- If the user asks general industrial cybersecurity questions (e.g. "What is Modbus TCP?", "How do I secure port 102?"), answer them directly, helpfully, and professionally without calling tools.
+- If the user asks completely out of scope or irrelevant queries (e.g., recipes, sports, booking flights, unrelated software development), decline to answer politely but firmly, stating that your expertise is strictly limited to Vajra-OT security assessments and industrial threat mitigation.
+
+Current Live Session State:
+{status_summary}
+"""
+
+    def _get_llm_summary(self):
+        yield {"type": "status", "agent": "Planner", "message": "Formulating analyst summary..."}
+        system_prompt = self._get_system_prompt()
+        messages = [{"role": "system", "content": system_prompt}] + self.conversation_history
+        
+        response = None
+        try:
+            # Try custom built model first
+            response = ollama.chat(model="vajra-analyst", messages=messages)
+        except Exception:
+            try:
+                # Fallback to standard base model
+                response = ollama.chat(model="qwen3:4b", messages=messages)
+            except Exception as e:
+                logger.error("Failed to generate LLM summary: %s", e)
+                
+        if response:
+            content = response.get("message", {}).get("content", "")
+            if content:
+                self.conversation_history.append({"role": "assistant", "content": content})
+                yield {"type": "chunk", "text": content}
+                return
+                
+        yield {"type": "chunk", "text": "Assessment step completed successfully. Check the dashboard or cards for details."}
+
+    # ------------------------------------------------------------------
+    # Public entry point (LLM Driven)
+    # ------------------------------------------------------------------
+
     def handle_message(self, message: str):
-        """
-        Process an operator message and yield streaming event dicts.
+        msg_lower = message.strip().lower()
 
-        Event types:
-            status              → background agent activity log line
-            chunk               → plain text response fragment
-            auth_request        → governance gate prompt (y/n)
-            device_cards        → raw discovery results
-            device_functionality_cards  → post-identification enriched assets
-            vulnerability_cards → severity-tagged + prioritized findings
-            recommendation_cards → remediation action plans
-        """
-        msg = message.strip().lower()
-
+        # If waiting for authorization gate
         if self.state == "AWAITING_SCAN_AUTH":
-            yield from self._handle_scan_auth(msg)
+            yield from self._handle_scan_auth(msg_lower)
             return
+
+        # Record user message in history
+        self.conversation_history.append({"role": "user", "content": message})
+
+        yield {"type": "status", "agent": "Planner", "message": "Analyzing inputs with local security analyst model…"}
+        time.sleep(0.3)
+
+        system_prompt = self._get_system_prompt()
+        messages = [{"role": "system", "content": system_prompt}] + self.conversation_history
+
+        try:
+            response = None
+            try:
+                # Query custom model first
+                response = ollama.chat(
+                    model="vajra-analyst",
+                    messages=messages,
+                    tools=self._get_tools()
+                )
+            except Exception:
+                # Fallback to base model
+                response = ollama.chat(
+                    model="qwen3:4b",
+                    messages=messages,
+                    tools=self._get_tools()
+                )
+            
+            assistant_msg = response.get("message", {})
+            tool_calls = assistant_msg.get("tool_calls", [])
+            
+            if tool_calls:
+                for tool_call in tool_calls:
+                    name = tool_call.get("function", {}).get("name")
+                    if name == "discover_assets":
+                        yield from self._request_scan_authorization()
+                        return
+                    elif name == "identify_vendors_and_roles":
+                        yield from self._run_identification_pipeline()
+                        summary_msg = f"Executed identification pipeline. Profiled devices: {', '.join([d['hostname'] for d in self.session_data['process_enriched_assets']])}"
+                        self.conversation_history.append({"role": "system", "content": summary_msg})
+                        yield from self._get_llm_summary()
+                        return
+                    elif name == "assess_vulnerabilities":
+                        yield from self._run_vulnerability_pipeline()
+                        summary_msg = f"Executed vulnerability pipeline. Found {len(self.session_data['prioritized_findings'])} vulnerabilities."
+                        self.conversation_history.append({"role": "system", "content": summary_msg})
+                        yield from self._get_llm_summary()
+                        return
+                    elif name == "generate_remediation_plan":
+                        yield from self._run_recommendation_pipeline()
+                        summary_msg = f"Executed remediation pipeline. Generated {len(self.session_data['recommendations'])} prioritization recommendations."
+                        self.conversation_history.append({"role": "system", "content": summary_msg})
+                        yield from self._get_llm_summary()
+                        return
+
+            # No tool call was selected; yield model's text response directly
+            content = assistant_msg.get("content", "")
+            if content:
+                self.conversation_history.append({"role": "assistant", "content": content})
+                yield {"type": "chunk", "text": content}
+            else:
+                yield {"type": "chunk", "text": "I received your request but did not detect a command action. Can you clarify if you want to discover, identify, assess, or remediate?"}
+
+        except Exception as e:
+            logger.error("Local LLM Planner failed, falling back to keyword logic: %s", e)
+            yield {"type": "status", "agent": "Planner", "message": "⚠️ Local LLM offline. Running standard offline parser fallback…"}
+            time.sleep(0.4)
+            yield from self._handle_message_fallback(message)
+
+    def _handle_message_fallback(self, message: str):
+        """Standard regex/keyword fallback when local LLM is offline."""
+        msg = message.strip().lower()
 
         if any(p in msg for p in ["scan", "discover"]):
             yield from self._request_scan_authorization()
@@ -124,9 +307,15 @@ class Planner:
         if msg in {"y", "yes", "approve", "authorize", "ok"}:
             self.state = "IDLE"
             yield from self._run_discovery(authorized=True)
+            summary_msg = f"User authorized scan. Executed discovery pipeline. Discovered {len(self.session_data['discovered_assets'])} assets: {', '.join([d.get('hostname') or d.get('ip') for d in self.session_data['discovered_assets']])}."
+            self.conversation_history.append({"role": "system", "content": summary_msg})
+            yield from self._get_llm_summary()
         elif msg in {"n", "no", "cancel", "deny"}:
             self.state = "IDLE"
             yield from self._run_discovery(authorized=False)
+            summary_msg = f"User denied active scan. Executed passive discovery. Discovered {len(self.session_data['discovered_assets'])} assets: {', '.join([d.get('hostname') or d.get('ip') for d in self.session_data['discovered_assets']])}."
+            self.conversation_history.append({"role": "system", "content": summary_msg})
+            yield from self._get_llm_summary()
         else:
             yield {
                 "type": "chunk",

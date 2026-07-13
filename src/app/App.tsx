@@ -10,7 +10,7 @@ import {
   ChevronDown, Database, Terminal, Share2,
   Search, ThumbsUp, ThumbsDown, ShieldAlert,
   Zap, Plus, Pin, MessageSquare, Edit2,
-  Gauge, Wifi as WifiIcon,
+  Gauge, Wifi as WifiIcon, FlaskConical, AlertOctagon,
 } from "lucide-react";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -1148,8 +1148,26 @@ function WelcomeState({ onSend }: { onSend: (q: string, t: ResponseType) => void
 
 // ─── Asset Topology Page ──────────────────────────────────────────────────────
 
-function TopologyPage({ assets }: { assets?: any[] }) {
-  const items = assets || [];
+function TopologyPage({ assets, viewMode }: { assets?: any[]; viewMode: "live" | "default" }) {
+  const items = viewMode === "default" ? [] : (assets || []);
+
+  if (viewMode === "live" && items.length === 0) {
+    return (
+      <div className="flex-1 overflow-y-auto p-6 flex flex-col items-center justify-center text-center">
+        <div className="max-w-md space-y-4">
+          <div className="w-16 h-16 rounded-full bg-blue-500/10 flex items-center justify-center mx-auto border border-blue-500/20">
+            <Share2 className="w-8 h-8 text-blue-400" />
+          </div>
+          <div>
+            <h3 className="text-base font-bold text-foreground">Live Topology Not Mapped</h3>
+            <p className="text-sm text-muted-foreground mt-1.5 leading-normal">
+              No live active assets have been scanned. Switch the dashboard to **Demo Preview** to see the benchmark layout, or start a threat assessment in the **Threat Assessment Chat**.
+            </p>
+          </div>
+        </div>
+      </div>
+    );
+  }
   
   // Group assets into zones dynamically
   const zones = [
@@ -1159,21 +1177,23 @@ function TopologyPage({ assets }: { assets?: any[] }) {
     { zone: "DMZ",        label: "Demilitarised Zone",  color: "#3B82F6", devices: [] as string[] },
   ];
 
-  if (items.length === 0) {
-    zones[0].devices = ["SIMATIC S7-1500 PLC", "ControlLogix 5580", "SEL 751 Feeder Relay"];
-    zones[1].devices = ["SIMATIC HMI KTP900"];
-    zones[2].devices = ["DeltaV DCS Controller"];
-    zones[3].devices = ["PI Data Historian"];
+  if (viewMode === "default" || items.length === 0) {
+    zones[0].devices = ["SIMATIC S7-1500 PLC (Active)", "ControlLogix 5580 (Active)", "SEL 751 Feeder Relay (Active)"];
+    zones[1].devices = ["SIMATIC HMI KTP900 (Active)"];
+    zones[2].devices = ["DeltaV DCS Controller (Offline)"];
+    zones[3].devices = ["PI Data Historian (Active)"];
   } else {
     items.forEach(a => {
-      const type = (a.device_type || "").toLowerCase();
-      const role = (a.functional_role || "").toLowerCase();
+      const type = (a.device_type || a.vendor || "").toLowerCase();
+      const role = (a.functional_role || a.hostname || "").toLowerCase();
       const name = a.hostname || a.id;
-      const label = `${a.vendor || ""} ${a.model || ""} (${name})`.trim();
+      const isOff = a.status === "inactive" || a.status === "offline";
+      const statusLabel = isOff ? "Offline" : "Active";
+      const label = `${a.vendor || ""} ${a.model || ""} (${name}) [${statusLabel}]`.trim();
       
-      if (type.includes("hmi") || role.includes("hmi")) {
+      if (type.includes("hmi") || role.includes("hmi") || role.includes("safety")) {
         zones[1].devices.push(label);
-      } else if (type.includes("dcs") || role.includes("dcs")) {
+      } else if (type.includes("dcs") || role.includes("dcs") || role.includes("conveyor")) {
         zones[2].devices.push(label);
       } else if (type.includes("historian") || type.includes("scada") || type.includes("server") || type.includes("honeypot") || role.includes("deception")) {
         zones[3].devices.push(label);
@@ -1183,7 +1203,9 @@ function TopologyPage({ assets }: { assets?: any[] }) {
     });
   }
 
-  const deviceCount = items.length > 0 ? items.length : 6;
+  const deviceCount = viewMode === "default" ? 6 : items.length;
+  const offlineCount = viewMode === "default" ? 1 : items.filter(a => a.status === "inactive" || a.status === "offline").length;
+  const onlineCount = deviceCount - offlineCount;
 
   return (
     <div className="flex-1 overflow-y-auto p-6">
@@ -1194,7 +1216,7 @@ function TopologyPage({ assets }: { assets?: any[] }) {
         </div>
         {/* Summary stats */}
         <div className="grid grid-cols-4 gap-3">
-          {[{l:"Total Devices",n:deviceCount,c:"#3B82F6"},{l:"Online",n:deviceCount,c:"#10B981"},{l:"Offline",n:0,c:"#EF4444"},{l:"Zones",n:4,c:"#8B5CF6"}].map(s => (
+          {[{l:"Total Devices",n:deviceCount,c:"#3B82F6"},{l:"Online",n:onlineCount,c:"#10B981"},{l:"Offline",n:offlineCount,c:"#EF4444"},{l:"Zones",n:4,c:"#8B5CF6"}].map(s => (
             <div key={s.l} className="bg-card border border-border rounded-xl p-4 text-center">
               <p className="text-2xl font-bold" style={{ color: s.c, fontFamily: "JetBrains Mono,monospace" }}>{s.n}</p>
               <p className="text-[11px] text-muted-foreground mt-1">{s.l}</p>
@@ -1214,9 +1236,17 @@ function TopologyPage({ assets }: { assets?: any[] }) {
               <span className="text-[11px] px-2.5 py-1 rounded-lg bg-secondary text-muted-foreground border border-border">{z.devices.length} device{z.devices.length !== 1 ? "s" : ""}</span>
             </div>
             <div className="flex flex-wrap gap-2">
-              {z.devices.map(d => (
-                <span key={d} className="text-[12px] px-3 py-1.5 rounded-lg bg-background border border-border text-foreground/80">{d}</span>
-              ))}
+              {z.devices.map(d => {
+                const isOff = d.includes("[Offline]") || d.includes("Offline");
+                return (
+                  <span key={d} className={`text-[12px] px-3 py-1.5 rounded-lg border flex items-center gap-2 ${
+                    isOff ? "bg-red-500/5 border-red-500/20 text-red-400" : "bg-background border-border text-foreground/80"
+                  }`}>
+                    <span className={`w-1.5 h-1.5 rounded-full flex-shrink-0 ${isOff ? "bg-red-500 animate-pulse" : "bg-green-400"}`} />
+                    {d}
+                  </span>
+                );
+              })}
             </div>
           </motion.div>
         ))}
@@ -1227,12 +1257,30 @@ function TopologyPage({ assets }: { assets?: any[] }) {
 
 // ─── Vulnerability Database Page ──────────────────────────────────────────────
 
-function VulnDbPage({ findings, assets }: { findings?: any[]; assets?: any[] }) {
-  const items = findings || [];
+function VulnDbPage({ findings, assets, viewMode }: { findings?: any[]; assets?: any[]; viewMode: "live" | "default" }) {
+  const items = viewMode === "default" ? [] : (findings || []);
   const assetsMap = new Map((assets || []).map(a => [a.id, a]));
 
+  if (viewMode === "live" && (assets || []).length === 0) {
+    return (
+      <div className="flex-1 overflow-y-auto p-6 flex flex-col items-center justify-center text-center">
+        <div className="max-w-md space-y-4">
+          <div className="w-16 h-16 rounded-full bg-red-500/10 flex items-center justify-center mx-auto border border-red-500/20">
+            <Database className="w-8 h-8 text-red-400" />
+          </div>
+          <div>
+            <h3 className="text-base font-bold text-foreground">Live Vulnerability Database Empty</h3>
+            <p className="text-sm text-muted-foreground mt-1.5 leading-normal">
+              No live scanned vulnerabilities found. Switch the view mode to **Demo Preview** to see the benchmark threats list, or run a threat assessment in the **Threat Assessment Chat**.
+            </p>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   const getSummary = () => {
-    if (items.length === 0) {
+    if (viewMode === "default" || items.length === 0) {
       return [
         { label: "Critical", count: 3, color: "#EF4444" }, { label: "High",   count: 7,  color: "#F97316" },
         { label: "Medium",   count: 12, color: "#EAB308" }, { label: "Low",    count: 8,  color: "#3B82F6" },
@@ -1246,7 +1294,7 @@ function VulnDbPage({ findings, assets }: { findings?: any[]; assets?: any[] }) 
     ];
   };
 
-  const mappedFindings = items.length > 0 ? items.map(f => {
+  const mappedFindings = (viewMode === "default" || items.length === 0) ? VULNS : items.map(f => {
     const asset = assetsMap.get(f.asset_id);
     const assetName = asset ? (asset.hostname || asset.id) : f.asset_id;
     const assetVendorModel = asset ? `${asset.vendor} ${asset.model}` : "Unknown Device";
@@ -1259,10 +1307,10 @@ function VulnDbPage({ findings, assets }: { findings?: any[]; assets?: any[] }) 
       desc: f.description,
       eta: f.estimated_fix_hours ? f.estimated_fix_hours + "h" : "4h"
     };
-  }) : VULNS;
+  });
 
   const summary = getSummary();
-  const count = items.length > 0 ? items.length : 30;
+  const count = (viewMode === "default" || items.length === 0) ? 30 : items.length;
 
   return (
     <div className="flex-1 overflow-y-auto p-6">
@@ -1352,11 +1400,30 @@ function NetworkTopologyGraph({ isDark, assets }: { isDark: boolean; assets?: an
   const subFill    = isDark ? "#475569" : "#94A3B8";
   const gridStroke = isDark ? "rgba(59,130,246,0.07)" : "rgba(59,130,246,0.09)";
 
+  if (!assets || assets.length === 0) {
+    return (
+      <div className="w-full rounded-2xl border border-border overflow-hidden bg-card shadow-sm">
+        <div className="px-5 py-3.5 border-b border-border">
+          <p className="text-sm font-semibold text-foreground">Live Network Topology</p>
+        </div>
+        <div className="flex flex-col items-center justify-center p-14 text-center space-y-4">
+          <div className="w-12 h-12 rounded-full bg-blue-500/10 flex items-center justify-center border border-blue-500/20">
+            <Network className="w-6 h-6 text-blue-400" />
+          </div>
+          <div className="max-w-xs">
+            <p className="text-sm font-semibold text-foreground">No Assets Mapped</p>
+            <p className="text-[12px] text-muted-foreground mt-1 leading-normal">
+              Initiate a discovery scan from the chat console to dynamically construct and map the industrial network topology.
+            </p>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   function getNode(id: string) { return TOPO_NODES.find(n => n.id === id)!; }
 
   const nodes = TOPO_NODES.map(n => {
-    if (!assets || assets.length === 0) return n;
-    
     // Attempt to match asset to topology node using hostname OR vendor
     let matchedAsset = null;
     if (n.id === "plc1") {
@@ -1404,12 +1471,25 @@ function NetworkTopologyGraph({ isDark, assets }: { isDark: boolean; assets?: an
     return n;
   });
 
+  // Only show infrastructure and matched active/scanned device nodes
+  const visibleNodes = nodes.filter(n => {
+    if (["internet", "fw", "otswitch", "dmzswitch"].includes(n.id)) return true;
+    return (n as any).matched === true;
+  });
+
+  // Only show edges when both ends are actively mapped
+  const visibleEdges = TOPO_EDGES.filter(e => {
+    const hasFrom = visibleNodes.some(n => n.id === e.from);
+    const hasTo = visibleNodes.some(n => n.id === e.to);
+    return hasFrom && hasTo;
+  });
+
   return (
     <div className="w-full rounded-2xl border border-border overflow-hidden bg-card shadow-sm">
       <div className="px-5 py-3.5 border-b border-border flex items-center justify-between flex-wrap gap-3">
         <div>
           <p className="text-sm font-semibold text-foreground">Live Network Topology</p>
-          <p className="text-[11px] text-muted-foreground mt-0.5">ICS Test Environment · {TOPO_NODES.length} nodes · {TOPO_ZONES.length} zones</p>
+          <p className="text-[11px] text-muted-foreground mt-0.5">ICS Test Environment · {visibleNodes.length} nodes · {TOPO_ZONES.length} zones</p>
         </div>
         <div className="flex items-center gap-3 flex-wrap">
           {[["Critical","#EF4444"],["High","#F97316"],["Medium","#EAB308"],["Secure","#3B82F6"],["Offline","#64748B"]].map(([l,c]) => (
@@ -1429,7 +1509,7 @@ function NetworkTopologyGraph({ isDark, assets }: { isDark: boolean; assets?: an
             <pattern id="tgrid" width="35" height="35" patternUnits="userSpaceOnUse">
               <path d="M 35 0 L 0 0 0 35" fill="none" stroke={gridStroke} strokeWidth="0.8"/>
             </pattern>
-            {TOPO_EDGES.map((e, i) => {
+            {visibleEdges.map((e, i) => {
               const f = getNode(e.from); const t = getNode(e.to);
               return (
                 <linearGradient key={i} id={`eg${i}`} x1={f.x} y1={f.y} x2={t.x} y2={t.y} gradientUnits="userSpaceOnUse">
@@ -1453,7 +1533,7 @@ function NetworkTopologyGraph({ isDark, assets }: { isDark: boolean; assets?: an
           ))}
 
           {/* Edges */}
-          {TOPO_EDGES.map((e, i) => {
+          {visibleEdges.map((e, i) => {
             const f = getNode(e.from); const t = getNode(e.to);
             const isHov = hovered === e.from || hovered === e.to;
             const mx = (f.x + t.x) / 2; const my = (f.y + t.y) / 2;
@@ -1472,17 +1552,17 @@ function NetworkTopologyGraph({ isDark, assets }: { isDark: boolean; assets?: an
           })}
 
           {/* Flow particles along edges */}
-          {TOPO_EDGES.map((e, i) => {
+          {visibleEdges.map((e, i) => {
             const f = getNode(e.from); const t = getNode(e.to);
             return (
-              <motion.circle key={`fp${i}`} r="3.2" fill={e.color} fillOpacity="0.75"
+              <motion.circle key={`fp${i}`} cx={f.x} cy={f.y} r="3.2" fill={e.color} fillOpacity="0.75"
                 animate={{ cx: [f.x, t.x, t.x], cy: [f.y, t.y, t.y], opacity: [0, 0.9, 0] }}
                 transition={{ duration: 2.8, repeat: Infinity, delay: i * 0.42, ease: "easeInOut" }}/>
             );
           })}
 
           {/* Nodes */}
-          {nodes.map(n => {
+          {visibleNodes.map(n => {
             const isHov = hovered === n.id;
             return (
               <g key={n.id} style={{ cursor: "pointer" }}
@@ -1526,14 +1606,15 @@ function NetworkTopologyGraph({ isDark, assets }: { isDark: boolean; assets?: an
 // ─── Dashboard Page ───────────────────────────────────────────────────────────
 
 function DashboardPage({ 
-  isDark, discoveredDevices, enrichedAssets, vulnerabilities 
+  isDark, discoveredDevices, enrichedAssets, vulnerabilities, viewMode, setViewMode
 }: { 
   isDark: boolean; 
   discoveredDevices?: any[]; 
   enrichedAssets?: any[]; 
   vulnerabilities?: any[];
+  viewMode: "live" | "default";
+  setViewMode: (v: "live" | "default") => void;
 }) {
-  const [viewMode, setViewMode] = useState<"live" | "default">("live");
   const showDemo = viewMode === "default";
 
   const assetCount = (!showDemo && discoveredDevices && discoveredDevices.length > 0) ? discoveredDevices.length : (showDemo ? 47 : 0);
@@ -1614,14 +1695,6 @@ function DashboardPage({
 
   const displayAlerts = getAlerts();
   const displayProtocolRisk = getProtocolRisk();
-
-  const demoAssets = [
-    { id: "asset-001", hostname: "plc-01-conveyor", vendor: "Siemens", model: "S7-1200", criticality: "Critical", status: "active", protocols: ["Modbus TCP", "S7Comm"] },
-    { id: "asset-002", hostname: "plc-02-packaging", vendor: "Schneider Electric", model: "Modicon M221", criticality: "High", status: "active", protocols: ["Modbus TCP"] },
-    { id: "asset-003", hostname: "plc-03-assembly", vendor: "WAGO", model: "PFC200", criticality: "Medium", status: "active", protocols: ["Modbus TCP", "SNMP"] },
-    { id: "asset-004", hostname: "plc-04-safety", vendor: "Raspberry Pi", model: "OpenPLC", criticality: "Critical", status: "active", protocols: ["Modbus TCP"] },
-    { id: "asset-005", hostname: "dcs-honeypot", vendor: "Conpot", model: "Simulated S7", criticality: "Low", status: "active", protocols: ["S7Comm"] }
-  ];
 
   return (
     <div className="flex-1 overflow-y-auto">
@@ -1786,31 +1859,36 @@ function ChatArea({
   const isBackendStreaming = isTyping;
   const pipelineActions = [];
   if (!isBackendStreaming) {
-    if (discoveredDevices.length === 0) {
+    const hasStep1 = messages.some(m => m.responseType === "discovery" || (m.devices && m.devices.length > 0));
+    const hasStep2 = messages.some(m => m.responseType === "assets" || (m.assets && m.assets.length > 0));
+    const hasStep3 = messages.some(m => m.responseType === "vulnerabilities" || (m.findings && m.findings.length > 0));
+    const hasStep4 = messages.some(m => m.responseType === "recommendations" || (m.recommendations && m.recommendations.length > 0));
+
+    if (!hasStep1) {
       pipelineActions.push({ 
         label: "🔍 Step 1: Discover Assets", 
         prompt: "Discover all ICS/SCADA assets on the network",
         color: "blue"
       });
     }
-    if (discoveredDevices.length > 0 && enrichedAssets.length === 0) {
+    if (hasStep1 && !hasStep2) {
       pipelineActions.push({ 
         label: "⚙️ Step 2: Identify Vendors & Roles", 
-        prompt: "Enrich the discovered assets and identify their functional process roles",
+        prompt: "Enrich active assets and identify their functional process roles",
         color: "purple"
       });
     }
-    if (enrichedAssets.length > 0 && vulnerabilities.length === 0) {
+    if (hasStep2 && !hasStep3) {
       pipelineActions.push({ 
         label: "🛡️ Step 3: Assess Vulnerabilities", 
-        prompt: "Perform a vulnerability assessment scan against the enriched assets",
+        prompt: "Perform a vulnerability assessment against the enriched assets",
         color: "orange"
       });
     }
-    if (vulnerabilities.length > 0 && recommendations.length === 0) {
+    if (hasStep3 && !hasStep4) {
       pipelineActions.push({ 
         label: "📋 Step 4: Generate Remediation Plan", 
-        prompt: "Generate prioritized remediation and security recommendations for these findings",
+        prompt: "Generate prioritized remediation and mitigation recommendations for these findings",
         color: "green"
       });
     }
@@ -1818,7 +1896,7 @@ function ChatArea({
 
   return (
     <div className="flex-1 flex flex-col overflow-hidden">
-      {messages.length === 0 ? (
+      {!messages.some(m => m.role === "user") ? (
         <WelcomeState onSend={(q, t) => onSend(q)}/>
       ) : (
         <div className="flex-1 overflow-y-auto">
@@ -1886,6 +1964,61 @@ function ChatArea({
   );
 }
 
+// Helper to fetch dummy messages for static conversations
+function getDummyMessages(id: string): Message[] {
+  const time = new Date();
+  switch (id) {
+    case "c1":
+      return [
+        { id: "c1-m1", role: "user", content: "Discover all active assets on the network", timestamp: new Date(time.getTime() - 600000) },
+        { id: "c1-m2", role: "assistant", content: "🔍 **Active Discovery Phase** completed.\n\nDevices mapped:\n1. **Siemens S7-1500** at `192.168.10.12`\n2. **Rockwell ControlLogix** at `192.168.10.24`\n3. **SEL-751** feeder relay at `192.168.10.45`\n\nZones identified: `OT-ZONE-A` (Control), `OT-ZONE-B` (Supervision). Network segmentation audit flags a single flat broadcast domain.", timestamp: new Date(time.getTime() - 580000) }
+      ];
+    case "c2":
+      return [
+        { id: "c2-m1", role: "user", content: "Review vulnerabilities and firmware configuration gaps", timestamp: new Date(time.getTime() - 400000) },
+        { id: "c2-m2", role: "assistant", content: "🛡️ **Vulnerability Assessment findings**:\n\n• **Siemens S7-1500** (Firmware v2.9.2) - Outdated firmware signature, susceptible to known CVE-2023-44193 RCE.\n• **SEL-751** - Insecure SNMP community polling enabled using default strings.\n• **OpenPLC** - Susceptible to memory exhaustion and buffer overflows.", timestamp: new Date(time.getTime() - 380000) }
+      ];
+    default:
+      return [
+        { id: "c-m1", role: "user", content: "Identify active SCADA protocols in use", timestamp: new Date(time.getTime() - 200000) },
+        { id: "c-m2", role: "assistant", content: "⚙️ **Protocol Signature Analysis**:\n\nActive fieldbus protocols found:\n- **Modbus/TCP** (Port 502) - Unauthenticated control commands.\n- **S7Comm** (Port 102) - Plaintext engineering data.\n- **OPC-UA** (Port 4840) - Secured telemetry loops.", timestamp: new Date(time.getTime() - 180000) }
+      ];
+  }
+}
+
+// Helper to fetch session storage items safely
+function getSessionItem<T>(key: string, fallback: T): T {
+  try {
+    const s = sessionStorage.getItem(key);
+    return s ? JSON.parse(s) : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+function setSessionItem(key: string, val: any) {
+  try {
+    sessionStorage.setItem(key, JSON.stringify(val));
+  } catch {}
+}
+
+// Global Demo Assets definition
+const DEMO_ASSETS = [
+  { id: "asset-001", hostname: "plc-01-conveyor", vendor: "Siemens", model: "S7-1200", criticality: "Critical", status: "active", protocols: ["Modbus TCP", "S7Comm"] },
+  { id: "asset-002", hostname: "plc-02-packaging", vendor: "Schneider Electric", model: "Modicon M221", criticality: "High", status: "active", protocols: ["Modbus TCP"] },
+  { id: "asset-003", hostname: "plc-03-assembly", vendor: "WAGO", model: "PFC200", criticality: "Medium", status: "active", protocols: ["Modbus TCP", "SNMP"] },
+  { id: "asset-004", hostname: "plc-04-safety", vendor: "Raspberry Pi", model: "OpenPLC", criticality: "Critical", status: "active", protocols: ["Modbus TCP"] },
+  { id: "asset-005", hostname: "dcs-honeypot", vendor: "Conpot", model: "Simulated S7", criticality: "Low", status: "active", protocols: ["S7Comm"] }
+];
+
+// Helper to write messages to storage safely
+function saveMessagesToStorage(convId: string | null, msgs: Message[]) {
+  try {
+    const key = convId ? `vajra-chat-history-${convId}` : "vajra-chat-history-current";
+    localStorage.setItem(key, JSON.stringify(msgs));
+  } catch {}
+}
+
 // ─── App Root ─────────────────────────────────────────────────────────────────
 
 export default function App() {
@@ -1895,60 +2028,99 @@ export default function App() {
   });
   const [sidebarOpen,   setSidebarOpen]   = useState(true);
   const [mobileSidebar, setMobileSidebar] = useState(false);
-  const [currentPage,   setCurrentPage]   = useState<Page>("dashboard");
+  const [currentPage,   setCurrentPage]   = useState<Page>(() => getSessionItem<Page>("vajra-current-page", "dashboard"));
   const [messages,      setMessages]      = useState<Message[]>(() => {
     try {
-      const saved = localStorage.getItem("vajra-chat-history");
+      const saved = localStorage.getItem("vajra-chat-history-current");
       if (saved) {
         const parsed = JSON.parse(saved);
-        // Restore timestamp objects
         return parsed.map((m: any) => ({ ...m, timestamp: new Date(m.timestamp) }));
       }
-    } catch { /* ignore parse errors */ }
+    } catch {}
     return [];
   });
   const [isTyping,      setIsTyping]      = useState(false);
   const [apiOnline,     setApiOnline]     = useState(false);
   const [rightPanel,    setRightPanel]    = useState<RightPanelItem | null>(null);
-  const [activeConvId,  setActiveConvId]  = useState<string | null>(null);
+  const [activeConvId,  setActiveConvId]  = useState<string | null>(() => getSessionItem<string | null>("vajra-active-conv-id", null));
 
-  // Live states from the backend
-  const [discoveredDevices, setDiscoveredDevices] = useState<any[]>(() => {
-    try { const s = localStorage.getItem("vajra-discovered"); return s ? JSON.parse(s) : []; } catch { return []; }
-  });
-  const [enrichedAssets,    setEnrichedAssets]    = useState<any[]>(() => {
-    try { const s = localStorage.getItem("vajra-enriched"); return s ? JSON.parse(s) : []; } catch { return []; }
-  });
-  const [vulnerabilities,   setVulnerabilities]   = useState<any[]>(() => {
-    try { const s = localStorage.getItem("vajra-vulns"); return s ? JSON.parse(s) : []; } catch { return []; }
-  });
-  const [recommendations,   setRecommendations]   = useState<any[]>(() => {
-    try { const s = localStorage.getItem("vajra-recs"); return s ? JSON.parse(s) : []; } catch { return []; }
-  });
+  // Live states from the backend (persisted in sessionStorage to prevent HMR loss; clears on tab close)
+  const [discoveredDevices, setDiscoveredDevices] = useState<any[]>(() => getSessionItem("vajra-discovered", []));
+  const [enrichedAssets,    setEnrichedAssets]    = useState<any[]>(() => getSessionItem("vajra-enriched", []));
+  const [vulnerabilities,   setVulnerabilities]   = useState<any[]>(() => getSessionItem("vajra-vulns", []));
+  const [recommendations,   setRecommendations]   = useState<any[]>(() => getSessionItem("vajra-recs", []));
+
+  // Toggle viewMode ("live" or "default") - shared state to sync graph, topology page, and CVE lists
+  const [viewMode, setViewMode] = useState<"live" | "default">(() => getSessionItem<"live" | "default">("vajra-view-mode", "live"));
+  const [showSimControls, setShowSimControls] = useState(false);
+  const showDemo = viewMode === "default";
 
   // Fallback and realtime threat alert states
-  const [isMockFallback,    setIsMockFallback]    = useState(false);
+  const [isMockFallback,    setIsMockFallback]    = useState(() => getSessionItem<boolean>("vajra-mock-fallback", false));
   const [activeToast,       setActiveToast]       = useState<any | null>(null);
 
-  // Persist messages and scan state to localStorage whenever they change
+  // Synchronise state changes to sessionStorage
+  useEffect(() => { setSessionItem("vajra-current-page", currentPage); }, [currentPage]);
+  useEffect(() => { setSessionItem("vajra-active-conv-id", activeConvId); }, [activeConvId]);
+  useEffect(() => { setSessionItem("vajra-discovered", discoveredDevices); }, [discoveredDevices]);
+  useEffect(() => { setSessionItem("vajra-enriched", enrichedAssets); }, [enrichedAssets]);
+  useEffect(() => { setSessionItem("vajra-vulns", vulnerabilities); }, [vulnerabilities]);
+  useEffect(() => { setSessionItem("vajra-recs", recommendations); }, [recommendations]);
+  useEffect(() => { setSessionItem("vajra-view-mode", viewMode); }, [viewMode]);
+  useEffect(() => { setSessionItem("vajra-mock-fallback", isMockFallback); }, [isMockFallback]);
+
+  // Method to toggle online/offline status of a device in the active session list
+  const toggleDeviceStatus = useCallback((hostnameOrName: string) => {
+    const keyword = hostnameOrName.toLowerCase();
+    let prevStatus: "active" | "inactive" | null = null;
+    let targetName = hostnameOrName;
+
+    const toggle = (list: any[]) => list.map(d => {
+      const match = (d.hostname || d.name || "").toLowerCase();
+      const isConveyor = match.includes("conveyor") && keyword.includes("conveyor");
+      const isPackaging = match.includes("packaging") && keyword.includes("packaging");
+      const isAssembly = match.includes("assembly") && keyword.includes("assembly");
+      const isSafety = match.includes("safety") && keyword.includes("safety");
+      const isHoneypot = (match.includes("honeypot") || match.includes("conpot")) && (keyword.includes("honeypot") || keyword.includes("conpot"));
+      const isMatch = match === keyword;
+
+      if (isConveyor || isPackaging || isAssembly || isSafety || isHoneypot || isMatch) {
+        prevStatus = (d.status === "inactive" || d.status === "offline") ? "inactive" : "active";
+        targetName = d.hostname || d.name || hostnameOrName;
+        return { ...d, status: (d.status === "inactive" || d.status === "offline") ? "active" : "inactive" };
+      }
+      return d;
+    });
+
+    setDiscoveredDevices(prev => toggle(prev));
+    setEnrichedAssets(prev => toggle(prev));
+
+    if (prevStatus !== null) {
+      const isOfflineNow = prevStatus === "active";
+      const newAlert = {
+        sev: isOfflineNow ? "critical" : "info",
+        msg: isOfflineNow 
+          ? `⚠️ Device Offline: ${targetName} has become INACTIVE!` 
+          : `✓ Device Online: ${targetName} is now ACTIVE!`,
+        desc: isOfflineNow 
+          ? `${targetName} power loop was disconnected via Simulation Lab controls.` 
+          : `${targetName} connection re-established. Port responders returned valid SCADA telemetry.`,
+        time: "Just now",
+        target: targetName
+      };
+      setActiveToast(newAlert);
+      setTimeout(() => setActiveToast(null), 6000);
+    }
+  }, []);
+
+  // Persist messages to localStorage whenever they change under the active key
   useEffect(() => {
-    try { localStorage.setItem("vajra-chat-history", JSON.stringify(messages)); } catch { /* quota exceeded */ }
+    saveMessagesToStorage(activeConvId, messages);
   }, [messages]);
+
   useEffect(() => {
     try { localStorage.setItem("vajra-dark-mode", String(isDark)); } catch { /* quota exceeded */ }
   }, [isDark]);
-  useEffect(() => {
-    try { localStorage.setItem("vajra-discovered", JSON.stringify(discoveredDevices)); } catch {}
-  }, [discoveredDevices]);
-  useEffect(() => {
-    try { localStorage.setItem("vajra-enriched", JSON.stringify(enrichedAssets)); } catch {}
-  }, [enrichedAssets]);
-  useEffect(() => {
-    try { localStorage.setItem("vajra-vulns", JSON.stringify(vulnerabilities)); } catch {}
-  }, [vulnerabilities]);
-  useEffect(() => {
-    try { localStorage.setItem("vajra-recs", JSON.stringify(recommendations)); } catch {}
-  }, [recommendations]);
 
   // Saved conversations — persist list of sessions across refreshes
   const [savedConvs, setSavedConvs] = useState<ConvItem[]>(() => {
@@ -1963,7 +2135,9 @@ export default function App() {
   const reconnectTimeoutRef = useRef<any>(null);
 
   const triggerSimulatedThreat = useCallback(() => {
-    const actionType = Math.random(); // 0-0.4: Vulnerability, 0.4-0.7: Device Added, 0.7-1.0: Device Inactive
+    const hasDevices = discoveredDevices.length > 0;
+    // Scale actionType so that if no devices are scanned yet, we do not hit PATH C (inactive devices)
+    const actionType = hasDevices ? Math.random() : (Math.random() * 0.7);
 
     if (actionType < 0.4) {
       // PATH A: Standard Vulnerability Alert
@@ -2107,17 +2281,18 @@ export default function App() {
         setTimeout(() => setActiveToast(null), 6000);
       }
     }
-  }, []);
+  }, [discoveredDevices]);
 
   useEffect(() => {
-    // Trigger a simulated threat every 45 seconds to demonstrate real-time alert changes
+    // Trigger a simulated threat every 8 seconds to demonstrate real-time alert changes dynamically
+    // Only run if the user has completed the discovery scan (discoveredDevices is populated)
+    if (discoveredDevices.length === 0) return;
+
     const timer = setInterval(() => {
-      if (apiOnline) {
-        triggerSimulatedThreat();
-      }
-    }, 45000);
+      triggerSimulatedThreat();
+    }, 8000);
     return () => clearInterval(timer);
-  }, [apiOnline, triggerSimulatedThreat]);
+  }, [discoveredDevices.length, triggerSimulatedThreat]);
 
   const applyEventToMessage = useCallback((msg: any, event: any) => {
     switch (event.type) {
@@ -2311,44 +2486,61 @@ export default function App() {
     }
   }, []);
 
+  const selectConv = useCallback((id: string) => {
+    // 1. Save current chat history before leaving
+    saveMessagesToStorage(activeConvId, messages);
+
+    // 2. Switch conversation ID
+    setActiveConvId(id);
+    setMobileSidebar(false);
+    setCurrentPage("chat");
+
+    // 3. Load chat history for the newly selected conversation
+    if (id.startsWith("live-")) {
+      try {
+        const saved = localStorage.getItem(`vajra-chat-history-${id}`);
+        setMessages(saved ? JSON.parse(saved).map((m: any) => ({ ...m, timestamp: new Date(m.timestamp) })) : []);
+      } catch {
+        setMessages([]);
+      }
+    } else {
+      setMessages(getDummyMessages(id));
+    }
+  }, [activeConvId, messages]);
+
   function newChat() {
     // Save current session to sidebar history before clearing
-    setMessages(currentMsgs => {
-      if (currentMsgs.length > 0) {
-        const firstUserMsg = currentMsgs.find(m => m.role === "user");
-        const title = firstUserMsg 
-          ? firstUserMsg.content.slice(0, 50) + (firstUserMsg.content.length > 50 ? "…" : "")
-          : "Untitled Session";
-        const convEntry: ConvItem = {
-          id: "live-" + Date.now(),
-          title,
-          time: new Date().toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" }),
-        };
+    if (messages.length > 0) {
+      const firstUserMsg = messages.find(m => m.role === "user");
+      const title = firstUserMsg 
+        ? firstUserMsg.content.slice(0, 50) + (firstUserMsg.content.length > 50 ? "…" : "")
+        : "Untitled Session";
+      const convId = activeConvId || ("live-" + Date.now());
+      const convEntry: ConvItem = {
+        id: convId,
+        title,
+        time: new Date().toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" }),
+      };
+      
+      saveMessagesToStorage(convId, messages);
+
+      if (!activeConvId) {
         setSavedConvs(prev => [convEntry, ...prev.slice(0, 19)]); // keep max 20
       }
-      return [];
-    });
+    }
 
     setActiveConvId(null);
     setCurrentPage("chat");
     setMobileSidebar(false);
     setRightPanel(null);
     
-    // Clear live session data on new chat reset
-    setDiscoveredDevices([]);
-    setEnrichedAssets([]);
-    setVulnerabilities([]);
-    setRecommendations([]);
-
-    // Clear localStorage so starting fresh is truly fresh
+    // Clear localStorage current history so new chat starts fresh
     try {
-      localStorage.removeItem("vajra-chat-history");
-      localStorage.removeItem("vajra-discovered");
-      localStorage.removeItem("vajra-enriched");
-      localStorage.removeItem("vajra-vulns");
-      localStorage.removeItem("vajra-recs");
+      localStorage.removeItem("vajra-chat-history-current");
     } catch { /* ignore */ }
     
+    setMessages([]);
+
     // Reconnect to backend to start a fresh Planner session
     if (wsRef.current) {
       wsRef.current.close();
@@ -2362,7 +2554,7 @@ export default function App() {
     currentPage,
     onNavigate: (p: Page) => setCurrentPage(p),
     activeConvId,
-    onSelectConv: (id: string) => { setActiveConvId(id); setMobileSidebar(false); },
+    onSelectConv: selectConv,
     onNewChat: newChat,
     savedConvs,
   };
@@ -2418,19 +2610,115 @@ export default function App() {
               </div>
               <div className="flex-1"/>
               
-              {/* Simulate threat simulation trigger */}
-              <button onClick={triggerSimulatedThreat}
-                title="Simulate Real-time Incident"
-                className="flex items-center gap-1.5 text-[11px] px-2.5 py-1.5 rounded-full border border-amber-500/30 bg-amber-500/10 text-amber-400 hover:bg-amber-500/20 font-medium transition-all ml-1 cursor-pointer">
-                <AlertTriangle className="w-3.5 h-3.5"/> Simulate Threat
-              </button>
+              {/* Simulation Lab Dropdown Controls */}
+              <div className="relative">
+                <button 
+                  onClick={() => setShowSimControls(o => !o)}
+                  className="flex items-center gap-1.5 text-[11px] px-3 py-1.5 rounded-full border border-blue-500/30 bg-blue-500/10 text-blue-400 hover:bg-blue-500/20 font-bold transition-all cursor-pointer"
+                >
+                  <FlaskConical className="w-3.5 h-3.5 animate-pulse"/> 🧪 Simulation Lab
+                </button>
+                
+                {showSimControls && (
+                  <div className="absolute right-0 mt-2 w-72 bg-card border border-border rounded-xl shadow-xl z-[999] p-4 space-y-4">
+                    <div className="flex items-center justify-between border-b border-border pb-2">
+                      <p className="text-[10px] font-bold text-foreground uppercase tracking-wider">Simulation Lab Controls</p>
+                      <button onClick={() => setShowSimControls(false)} className="text-muted-foreground hover:text-foreground text-[10px] font-bold">✕</button>
+                    </div>
 
-              {/* Mock Fallback Mode status badge */}
-              {isMockFallback && (
-                <span className="hidden md:flex items-center gap-1.5 text-[11px] px-2.5 py-1.5 rounded-full bg-amber-500/10 text-amber-500 border border-amber-500/25 font-medium select-none">
-                  <span className="w-1.5 h-1.5 rounded-full bg-amber-500 animate-pulse"/> Simulated Fallback Mode
-                </span>
-              )}
+                    {/* Cyber Threats */}
+                    <div className="space-y-1.5">
+                      <p className="text-[9px] font-bold text-muted-foreground tracking-wider uppercase">Cyber Risk Simulation</p>
+                      <button 
+                        onClick={() => { triggerSimulatedThreat(); setShowSimControls(false); }}
+                        className="w-full flex items-center justify-start gap-2 px-3 py-2 rounded-lg text-[11px] font-semibold bg-red-500/10 border border-red-500/20 text-red-400 hover:bg-red-500/20 transition-all text-left cursor-pointer"
+                      >
+                        <ShieldAlert className="w-4 h-4 text-red-400"/> Trigger Cyber Incident
+                      </button>
+                    </div>
+
+                    {/* Inject Vulnerabilities */}
+                    <div className="space-y-1.5">
+                      <p className="text-[9px] font-bold text-muted-foreground tracking-wider uppercase">Vulnerability Simulation</p>
+                      <button 
+                        onClick={() => {
+                          const newCVE = {
+                            id: "finding-sim-" + Date.now(),
+                            asset_id: "asset-001",
+                            finding_type: "vulnerability",
+                            severity: "Critical",
+                            title: "CVE-2026-9999: Modbus TCP Memory Exhaustion Denial of Service",
+                            description: "A vulnerability in Modbus daemon handling malformed packets permits a remote attacker to crash the controller core.",
+                            evidence: "Vulnerability injected via Simulation Lab Controls.",
+                            cve: "CVE-2026-9999",
+                            cvss_score: 9.8,
+                            last_seen: new Date().toISOString(),
+                            device: "SIMATIC S7-1200 / OpenPLC"
+                          };
+                          setVulnerabilities(prev => [newCVE, ...prev]);
+                          setShowSimControls(false);
+                          
+                          // Show incident toast
+                          setActiveToast({
+                            sev: "critical",
+                            msg: "🚨 New Vulnerability Injected: CVE-2026-9999 on Conveyor PLC!",
+                            desc: "CVE-2026-9999: Modbus TCP Memory Exhaustion Denial of Service added to findings database.",
+                            time: "Just now",
+                            target: "Conveyor PLC"
+                          });
+                          setTimeout(() => setActiveToast(null), 6000);
+                        }}
+                        className="w-full flex items-center justify-start gap-2 px-3 py-2 rounded-lg text-[11px] font-semibold bg-amber-500/10 border border-amber-500/20 text-amber-400 hover:bg-amber-500/20 transition-all text-left cursor-pointer"
+                      >
+                        <AlertOctagon className="w-4 h-4 text-amber-400"/> Inject CVE-2026 Vulnerability
+                      </button>
+                    </div>
+
+                    {/* Device Status Controls */}
+                    <div className="space-y-1.5">
+                      <p className="text-[9px] font-bold text-muted-foreground tracking-wider uppercase">Active Device Status (On/Off)</p>
+                      {(showDemo ? DEMO_ASSETS : (enrichedAssets.length > 0 ? enrichedAssets : discoveredDevices)).length === 0 ? (
+                        <p className="text-[11px] text-muted-foreground italic">No active assets scanned yet. Run a discovery scan first.</p>
+                      ) : (
+                        <div className="max-h-36 overflow-y-auto space-y-1 pr-1">
+                          {(showDemo ? DEMO_ASSETS : (enrichedAssets.length > 0 ? enrichedAssets : discoveredDevices)).map((d, i) => {
+                            const isOffline = d.status === "inactive" || d.status === "offline";
+                            return (
+                              <div key={i} className="flex items-center justify-between px-2.5 py-1.5 rounded-lg border border-border bg-secondary/30">
+                                <span className="text-[11px] font-bold text-foreground/80 truncate max-w-[140px]">{d.hostname || d.name}</span>
+                                <button
+                                  onClick={() => toggleDeviceStatus(d.hostname || d.name)}
+                                  className={`px-2 py-0.5 rounded text-[10px] font-bold border transition-colors cursor-pointer ${
+                                    isOffline 
+                                      ? "bg-red-500/10 text-red-400 border-red-500/30 hover:bg-red-500/20" 
+                                      : "bg-green-500/10 text-green-400 border-green-500/30 hover:bg-green-500/20"
+                                  }`}
+                                >
+                                  {isOffline ? "OFFLINE" : "ONLINE"}
+                                </button>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* Mock Fallback/Physical Toggle Status Indicator */}
+              <button 
+                onClick={() => setIsMockFallback(prev => !prev)}
+                title="Toggles simulated fallback versus physical testbed connection"
+                className={`hidden md:flex items-center gap-1.5 text-[11px] px-2.5 py-1.5 rounded-full border font-medium transition-all cursor-pointer ${
+                  !isMockFallback
+                    ? "bg-green-500/10 text-green-400 border-green-500/30 hover:bg-green-500/20"
+                    : "bg-amber-500/10 text-amber-500 border-amber-500/25 hover:bg-amber-500/20"
+                }`}
+              >
+                <span className={`w-1.5 h-1.5 rounded-full flex-shrink-0 ${!isMockFallback ? "bg-green-400 animate-pulse" : "bg-amber-500"}`}/>
+                {!isMockFallback ? "Physical Testbed Active" : "Simulated Fallback Mode"}
+              </button>
 
               {/* API status badge — click to toggle / retry */}
               <button onClick={() => { if (!apiOnline) connectWS(); }}
@@ -2460,6 +2748,8 @@ export default function App() {
                         discoveredDevices={discoveredDevices} 
                         enrichedAssets={enrichedAssets} 
                         vulnerabilities={vulnerabilities}
+                        viewMode={viewMode}
+                        setViewMode={setViewMode}
                       />
                     </motion.div>
                   )}
@@ -2481,13 +2771,20 @@ export default function App() {
                   {currentPage === "topology" && (
                     <motion.div key="topology" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.18 }}
                       className="flex-1 flex flex-col overflow-hidden">
-                      <TopologyPage assets={enrichedAssets}/>
+                      <TopologyPage 
+                        assets={showDemo ? DEMO_ASSETS : (enrichedAssets.length > 0 ? enrichedAssets : discoveredDevices)} 
+                        viewMode={viewMode}
+                      />
                     </motion.div>
                   )}
                   {currentPage === "vulndb" && (
                     <motion.div key="vulndb" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.18 }}
                       className="flex-1 flex flex-col overflow-hidden">
-                      <VulnDbPage findings={vulnerabilities} assets={enrichedAssets}/>
+                      <VulnDbPage 
+                        findings={vulnerabilities} 
+                        assets={showDemo ? DEMO_ASSETS : (enrichedAssets.length > 0 ? enrichedAssets : discoveredDevices)} 
+                        viewMode={viewMode}
+                      />
                     </motion.div>
                   )}
                 </AnimatePresence>
@@ -2507,23 +2804,23 @@ export default function App() {
               initial={{ opacity: 0, y: 50, scale: 0.9 }} 
               animate={{ opacity: 1, y: 0, scale: 1 }} 
               exit={{ opacity: 0, y: 20, scale: 0.95 }}
-              className="fixed bottom-6 right-6 z-[999] w-80 bg-red-950/95 border border-red-500/40 rounded-2xl p-4 shadow-xl backdrop-blur-md"
-              style={{ borderLeftWidth: "4px" }}
+              className="fixed bottom-6 right-6 z-[999] w-85 bg-[#1F0A0A] border-2 border-red-500/80 rounded-2xl p-4.5 shadow-2xl backdrop-blur-lg"
+              style={{ boxShadow: "0 20px 25px -5px rgba(0, 0, 0, 0.7), 0 10px 10px -5px rgba(0, 0, 0, 0.7)" }}
             >
-              <div className="flex items-start gap-3">
-                <div className="w-8 h-8 rounded-lg bg-red-500/25 flex items-center justify-center flex-shrink-0 animate-pulse">
-                  <ShieldAlert className="w-4 h-4 text-red-400"/>
+              <div className="flex items-start gap-3.5">
+                <div className="w-9 h-9 rounded-xl bg-red-500/20 flex items-center justify-center flex-shrink-0 animate-pulse border border-red-500/40">
+                  <ShieldAlert className="w-4.5 h-4.5 text-red-400"/>
                 </div>
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center justify-between">
-                    <span className="text-[10px] font-bold text-red-400 tracking-wider uppercase">REALTIME CYBER RISK DETECTED</span>
-                    <button onClick={() => setActiveToast(null)} className="text-muted-foreground hover:text-foreground text-[10px] ml-2 cursor-pointer font-bold">✕</button>
+                    <span className="text-[10px] font-extrabold text-red-400 tracking-widest uppercase">REALTIME CYBER RISK DETECTED</span>
+                    <button onClick={() => setActiveToast(null)} className="text-red-300 hover:text-white text-[11px] ml-2 cursor-pointer font-bold w-5 h-5 rounded-full hover:bg-red-500/20 flex items-center justify-center transition-colors">✕</button>
                   </div>
-                  <p className="text-[12px] font-semibold text-foreground mt-1 leading-snug">{activeToast.msg}</p>
-                  <p className="text-[11px] text-muted-foreground/80 mt-1 leading-normal line-clamp-3">{activeToast.desc}</p>
-                  <div className="flex items-center justify-between text-[9px] text-muted-foreground pt-2 mt-2 border-t border-red-500/20">
-                    <span>Target: <strong className="text-foreground">{activeToast.target}</strong></span>
-                    <span>{activeToast.time}</span>
+                  <p className="text-[13px] font-bold text-white mt-1 leading-snug">{activeToast.msg}</p>
+                  <p className="text-[11.5px] text-red-100/90 mt-1.5 leading-relaxed font-medium">{activeToast.desc}</p>
+                  <div className="flex items-center justify-between text-[10px] text-red-200/80 pt-2 mt-2.5 border-t border-red-500/25">
+                    <span>Target: <strong className="text-white font-semibold">{activeToast.target}</strong></span>
+                    <span className="font-mono">{activeToast.time}</span>
                   </div>
                 </div>
               </div>

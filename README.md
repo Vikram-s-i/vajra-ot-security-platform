@@ -82,11 +82,11 @@ All agents support **real testbed** and **simulated fallback** modes — same co
 
 | File | Purpose |
 |------|---------|
-| [`QUICK_START.md`](QUICK_START.md) | 5-minute setup walkthrough |
-| [`TECHNICAL_REPORT.md`](TECHNICAL_REPORT.md) | Agent architecture, protocols, testbed fallback, frontend design |
-| [`TESTBED_INTEGRATION_VERIFICATION.md`](TESTBED_INTEGRATION_VERIFICATION.md) | Code-level verification of all active probes |
-| [`tasks.md`](tasks.md) | Full 12-agent platform roadmap |
-| [`Docs/`](Docs/) | PDF system architecture and team plan |
+| [`Docs/QUICK_START.md`](Docs/QUICK_START.md) | 5-minute setup walkthrough |
+| [`Docs/TECHNICAL_REPORT.md`](Docs/TECHNICAL_REPORT.md) | Agent architecture, protocols, testbed fallback, frontend design |
+| [`Docs/TESTBED_INTEGRATION_VERIFICATION.md`](Docs/TESTBED_INTEGRATION_VERIFICATION.md) | Code-level verification of all active probes |
+| [`Docs/tasks.md`](Docs/tasks.md) | Full 12-agent platform roadmap |
+| [`Docs/`](Docs/) | Full documentation directory, PDF system architecture, and team plan |
 
 ---
 
@@ -95,4 +95,4 @@ All agents support **real testbed** and **simulated fallback** modes — same co
 **MVP v1.0** — All 4 pipeline steps implemented with mocked testbed data and full frontend UI.  
 Real testbed (Conpot + OpenPLC) auto-detected when connected — zero code changes required.
 
-Next priorities: Local LLM integration for natural-language Planner, persistent database, and full 12-agent roadmap. See [`tasks.md`](tasks.md).
+Next priorities: Local LLM integration for natural-language Planner, persistent database, and full 12-agent roadmap. See [`Docs/tasks.md`](Docs/tasks.md).

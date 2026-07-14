@@ -333,12 +333,12 @@ Once you've verified the demo works:
 1. ✅ Mark Phase 1 PPL (All Tasks) as complete
 2. ✅ Document any issues or improvements needed
 3. ✅ Prepare for Phase 2-5 implementation
-4. ✅ Review the full platform roadmap (tasks.md)
+4. ✅ Review the full platform roadmap (Docs/tasks.md)
 
 ## Additional Resources
 
-- Full Platform Architecture: `tasks.md`
-- Demo Scope: `demo_tasks.md`
+- Full Platform Architecture: `Docs/tasks.md`
+- Demo Scope: `Docs/demo_tasks.md`
 - API Documentation: `backend/main.py` (FastAPI auto-docs at `/docs`)
 - Chat UI Source: `chat-ui/src/App.jsx`
 

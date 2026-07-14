@@ -15,7 +15,9 @@ MOCKED_DISCOVERED_ASSETS = [
         "last_seen": "2026-07-03T10:30:00Z",
         "status": "active",
         "protocols": ["Modbus TCP", "S7Comm"],
-        "criticality": "Critical"
+        "criticality": "Critical",
+        "vendor": "Siemens",
+        "model": "S7-1200 CPU 1212C"
     },
     {
         "id": "asset-002",
@@ -27,7 +29,9 @@ MOCKED_DISCOVERED_ASSETS = [
         "last_seen": "2026-07-03T10:30:00Z",
         "status": "active",
         "protocols": ["Modbus TCP"],
-        "criticality": "High"
+        "criticality": "High",
+        "vendor": "Schneider Electric",
+        "model": "Modicon M221 (TM221CE16R)"
     },
     {
         "id": "asset-003",
@@ -39,7 +43,9 @@ MOCKED_DISCOVERED_ASSETS = [
         "last_seen": "2026-07-03T10:30:00Z",
         "status": "active",
         "protocols": ["Modbus TCP", "SNMP"],
-        "criticality": "Medium"
+        "criticality": "Medium",
+        "vendor": "WAGO",
+        "model": "PFC200 (750-8212)"
     },
     {
         "id": "asset-004",
@@ -51,7 +57,9 @@ MOCKED_DISCOVERED_ASSETS = [
         "last_seen": "2026-07-03T10:30:00Z",
         "status": "active",
         "protocols": ["Modbus TCP"],
-        "criticality": "Critical"
+        "criticality": "Critical",
+        "vendor": "Raspberry Pi",
+        "model": "Pi 4 running OpenPLC"
     },
     {
         "id": "asset-005",
@@ -63,7 +71,9 @@ MOCKED_DISCOVERED_ASSETS = [
         "last_seen": "2026-07-03T10:30:00Z",
         "status": "active",
         "protocols": ["S7Comm"],
-        "criticality": "Low"
+        "criticality": "Low",
+        "vendor": "Conpot",
+        "model": "Simulated Siemens PLC/HMI"
     }
 ]
 

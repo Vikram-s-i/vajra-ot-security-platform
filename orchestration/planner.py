@@ -57,7 +57,7 @@ class Planner:
         self.selected_model = "auto"
 
         # Tool Router for optimized LLM-based tool selection
-        self.tool_router = ToolRouter(model="vajra-analyst-lite", timeout=5.0)
+        self.tool_router = ToolRouter(model="vajra-analyst-lite", timeout=10.0)
 
         # Agent instances (stateless — safe to reuse across turns)
         self.discovery_agent = DiscoveryAgent(target_subnet="127.0.0.1")
@@ -637,7 +637,7 @@ Current Live Session State:
                 f"**Operational insight:** Process control hierarchy and functional dependencies mapped\n\n"
                 f"⚠️ **Risk context:** Critical and High criticality assets require immediate security hardening. "
                 f"Compromise of these systems could result in production loss, safety incidents, or process instability.\n\n"
-                f"_Data source: {data_source}_"
+                f"**Data source:** {data_source}"
             ),
         }
         yield {"type": "device_functionality_cards", "devices": process_enriched}

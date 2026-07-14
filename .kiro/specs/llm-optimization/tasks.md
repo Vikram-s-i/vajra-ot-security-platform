@@ -108,7 +108,7 @@ This implementation plan optimizes the Vajra-OT LLM integration to reduce tool r
     - Return appropriate error messages
     - _Requirements: 6.1, 6.2, 6.3_
 
-  - [x] 6.2 Write property test for query rejection
+  - [ ] 6.2 Write property test for query rejection
     - **Property 13: Comprehensive query rejection**
     - **Validates: Requirements 6.1, 6.2, 6.3**
 
@@ -173,7 +173,7 @@ This implementation plan optimizes the Vajra-OT LLM integration to reduce tool r
   - Ensure all tests pass, ask the user if questions arise.
 
 - [x] 10. Update frontend for mode indicators
-  - [x] 10.1 Add mode status bar to UI
+  - [ ] 10.1 Add mode status bar to UI
     - Display "🤖 LLM Mode" or "⌨️ Offline Mode"
     - Display "🟢 Real Testbed" or "🔴 Simulated Data"
     - Update in real-time based on WebSocket events

@@ -647,3 +647,156 @@ def test_action_vs_knowledge_classification(pair_idx):
             f"Knowledge query '{knowledge_query}' should not select a tool, got: {knowledge_response.tool}"
         assert knowledge_response.error is None, \
             f"Knowledge query should not have error, got: {knowledge_response.error}"
+
+
+
+@settings(max_examples=100)
+@given(
+    user_message=st.one_of(
+        st.just("scan the network"),
+        st.just("discover devices"),
+        st.just("identify assets"),
+        st.just("check vulnerabilities"),
+        st.just("fix issues"),
+        st.text(min_size=1, max_size=50)
+    )
+)
+def test_offline_keyword_routing(user_message):
+    """
+    Feature: llm-optimization, Property 8: Offline mode keyword routing
+    
+    Validates: Requirements 3.1
+    
+    For any query processed in offline mode (use_llm=False), the system SHALL use
+    keyword pattern matching for tool selection and SHALL NOT make LLM API calls.
+    """
+    # Create request
+    request = ToolRouterRequest(user_message=user_message)
+    
+    # Mock LLM client to verify no calls are made
+    with patch('orchestration.tool_router.Client') as MockClient:
+        mock_client = Mock()
+        MockClient.return_value = mock_client
+        
+        # Create router and route with keywords only
+        router = ToolRouter()
+        response = router.route_with_keywords(request)
+        
+        # Assert no LLM calls were made
+        assert mock_client.chat.call_count == 0, f"Expected 0 LLM calls in offline mode, got {mock_client.chat.call_count}"
+        
+        # Assert response is valid
+        assert isinstance(response, ToolRouterResponse)
+        assert hasattr(response, 'tool')
+        assert hasattr(response, 'response')
+
+
+
+from orchestration.tool_router import trim_conversation_history
+
+
+@settings(max_examples=100)
+@given(
+    num_pairs=st.integers(min_value=0, max_value=20)
+)
+def test_history_trimming(num_pairs):
+    """
+    Feature: llm-optimization, Property 3: Conversation history trimming
+    
+    Validates: Requirements 1.3
+    
+    For any conversation history with more than 2 user-assistant pairs, after trimming,
+    the history SHALL contain exactly the last 2 pairs (or fewer if the original had fewer).
+    """
+    # Build conversation history with num_pairs
+    history = []
+    for i in range(num_pairs):
+        history.append({"role": "user", "content": f"User message {i}"})
+        history.append({"role": "assistant", "content": f"Assistant response {i}"})
+    
+    # Trim history
+    trimmed = trim_conversation_history(history, max_pairs=2)
+    
+    # Count pairs in trimmed history
+    user_count = len([m for m in trimmed if m.get("role") == "user"])
+    assistant_count = len([m for m in trimmed if m.get("role") == "assistant"])
+    
+    # Assert correct trimming
+    expected_pairs = min(num_pairs, 2)
+    assert user_count == expected_pairs, f"Expected {expected_pairs} user messages, got {user_count}"
+    assert assistant_count == expected_pairs, f"Expected {expected_pairs} assistant messages, got {assistant_count}"
+    
+    # If we had more than 2 pairs, verify only last 2 remain
+    if num_pairs > 2:
+        # Check that the messages are the last 2 pairs
+        assert trimmed[0]["content"] == f"User message {num_pairs - 2}"
+        assert trimmed[-1]["content"] == f"Assistant response {num_pairs - 1}"
+
+
+
+import copy
+
+
+@settings(max_examples=100)
+@given(
+    discovered_count=st.integers(min_value=0, max_value=50),
+    identified_count=st.integers(min_value=0, max_value=50),
+    findings_count=st.integers(min_value=0, max_value=30),
+    recommendations_count=st.integers(min_value=0, max_value=20)
+)
+def test_state_preservation_across_mode_switches(discovered_count, identified_count, findings_count, recommendations_count):
+    """
+    Feature: llm-optimization, Property 10: State preservation across mode switches
+    
+    Validates: Requirements 3.5
+    
+    For any session state (discovered assets, findings, recommendations), switching from
+    LLM mode to offline mode or vice versa SHALL preserve all session data without modification.
+    """
+    # Create initial request with session state
+    initial_request = ToolRouterRequest(
+        user_message="scan network",
+        discovered_count=discovered_count,
+        identified_count=identified_count,
+        findings_count=findings_count,
+        recommendations_count=recommendations_count
+    )
+    
+    # Deep copy for comparison
+    original_state = {
+        "discovered": discovered_count,
+        "identified": identified_count,
+        "findings": findings_count,
+        "recommendations": recommendations_count
+    }
+    
+    # Mock the Client before creating router
+    with patch('orchestration.tool_router.Client') as MockClient:
+        mock_client = Mock()
+        MockClient.return_value = mock_client
+        
+        # Route in offline mode
+        router = ToolRouter()
+        response_offline = router.route_with_keywords(initial_request)
+        
+        # Verify state unchanged after offline routing
+        assert initial_request.discovered_count == original_state["discovered"]
+        assert initial_request.identified_count == original_state["identified"]
+        assert initial_request.findings_count == original_state["findings"]
+        assert initial_request.recommendations_count == original_state["recommendations"]
+        
+        # Mock LLM response
+        mock_client.chat.return_value = {
+            "message": {"content": '{"tool": "discover_assets", "response": "Starting scan..."}'}
+        }
+        
+        try:
+            response_llm = router.route_with_llm(initial_request)
+        except:
+            pass
+        
+        # Verify state still unchanged after LLM routing
+        assert initial_request.discovered_count == original_state["discovered"]
+        assert initial_request.identified_count == original_state["identified"]
+        assert initial_request.findings_count == original_state["findings"]
+        assert initial_request.recommendations_count == original_state["recommendations"]

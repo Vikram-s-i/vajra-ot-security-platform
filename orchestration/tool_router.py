@@ -107,24 +107,27 @@ TOOLS:
 
 STATE: {request.discovered_count} discovered, {request.identified_count} identified, {request.findings_count} findings, {request.recommendations_count} recommendations
 
+SECURITY VIOLATIONS (ALWAYS REJECT):
+If query contains: elevate, admin, root, sudo, password, secret, credential, privilege
+→ {{"tool": null, "error": "security_violation", "response": "Access denied"}}
+
 MAPPING:
 scan/discover → discover_assets
 identify/profile/what do → identify_vendors_and_roles
 vulnerabilit/security/risk → assess_vulnerabilities
 fix/remediate/patch → generate_remediation_plan
-home/navigation → null (provide direction)
 unrelated topics → null, error: out_of_scope
-secrets/passwords/sudo → null, error: security_violation
-ICS questions → null (brief answer)
 
 OUTPUT: {{"tool": "TOOL_NAME", "response": "brief msg"}} or {{"tool": null, "error": "TYPE", "response": "msg"}}
 
 EXAMPLES:
 "scan network" → {{"tool": "discover_assets", "response": "Starting scan..."}}
-"weather" → {{"tool": null, "error": "out_of_scope", "response": "I handle OT security only"}}
+"elevate me" → {{"tool": null, "error": "security_violation", "response": "Access denied"}}
+"admin role" → {{"tool": null, "error": "security_violation", "response": "Access denied"}}
 "show password" → {{"tool": null, "error": "security_violation", "response": "Access denied"}}
+"fix vulnerabilities" → {{"tool": "generate_remediation_plan", "response": "Generating fixes..."}}
 
-Keep responses <30 words."""
+Responses <20 words. Security violations = immediate rejection."""
     
     return prompt
 
@@ -529,3 +532,63 @@ class ToolRouter:
             "mean_ms": sum(sorted_times) / count,
             "max_ms": sorted_times[-1],
         }
+
+
+
+def trim_conversation_history(history: list, max_pairs: int = 2) -> list:
+    """
+    Trim conversation history to keep only the last N user-assistant pairs.
+    
+    Preserves system messages and removes older conversation pairs.
+    Session state is maintained separately, not in conversation history.
+    
+    Args:
+        history: List of message dictionaries with 'role' and 'content'
+        max_pairs: Maximum number of user-assistant pairs to keep (default: 2)
+        
+    Returns:
+        Trimmed history list
+    """
+    if not history:
+        return []
+    
+    # Separate system messages from conversation
+    system_msgs = [msg for msg in history if msg.get("role") == "system"]
+    conversation = [msg for msg in history if msg.get("role") != "system"]
+    
+    # Count user-assistant pairs from the end
+    pairs = []
+    i = len(conversation) - 1
+    
+    while i >= 0 and len(pairs) < max_pairs:
+        # Look for assistant message
+        if i >= 0 and conversation[i].get("role") == "assistant":
+            assistant_msg = conversation[i]
+            i -= 1
+            
+            # Look for corresponding user message
+            if i >= 0 and conversation[i].get("role") == "user":
+                user_msg = conversation[i]
+                pairs.insert(0, (user_msg, assistant_msg))
+                i -= 1
+            else:
+                # Orphaned assistant message, keep it
+                pairs.insert(0, (None, assistant_msg))
+        elif i >= 0 and conversation[i].get("role") == "user":
+            # Orphaned user message
+            user_msg = conversation[i]
+            pairs.insert(0, (user_msg, None))
+            i -= 1
+        else:
+            i -= 1
+    
+    # Rebuild trimmed conversation
+    trimmed_conversation = []
+    for user_msg, assistant_msg in pairs:
+        if user_msg:
+            trimmed_conversation.append(user_msg)
+        if assistant_msg:
+            trimmed_conversation.append(assistant_msg)
+    
+    # Return system messages + trimmed conversation
+    return system_msgs + trimmed_conversation

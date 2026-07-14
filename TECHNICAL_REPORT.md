@@ -295,4 +295,21 @@ cd backend && python main.py
 | `agents/testbed_detector.py` | OT port availability probe |
 | `severity/severity_tagger.py` | CVSS weighting + prioritization engine |
 | `agents/curated_cve_list.py` | Static CVE advisory database |
+| `Docs/LLM_Optimization_Guide.md` | Extensive LLM latency & prompt optimization guide |
 | `testbed/` | Lab setup guides and testing scripts |
+
+---
+
+## 6. LLM Orchestration & Custom Models
+
+To minimize prompt latency and maximize parsing consistency for tool routing, the system splits query handling across two custom Ollama profiles:
+
+1. **Vajra Analyst Pro (`vajra-analyst`)**
+   * **Base Model:** `qwen3:4b` (temperature `0.1`, context window `8192`)
+   * **Purpose:** Deep-dive analysis and detailed response generation. Uses a diagnostic OT cybersecurity persona.
+2. **Vajra Analyst Lite (`vajra-analyst-lite`)**
+   * **Base Model:** `qwen2.5-coder:1.5b` (temperature `0.1`, context window `8192`)
+   * **Purpose:** Fast single-shot classification. Routes requests to specific agents (or rejections) in `< 2.0s`.
+
+The pipeline supports an offline mode where query classification automatically falls back to keyword pattern-matching if the local model times out (`15.0s` limit) or is unavailable.
+

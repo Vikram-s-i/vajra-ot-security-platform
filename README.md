@@ -75,6 +75,7 @@ All agents support **real testbed** and **simulated fallback** modes — same co
 - **Chat History** — Multi-session persistent chat with rename and delete per conversation
 - **Progressive Pipeline Bubbles** — Chat UI shows only the next relevant step button (never jumps ahead)
 - **Real-time Threat Alerts** — Background scan fires alerts every 8 seconds after first discovery
+- **Optimized Tool Routing & Offline Fallback** — Single-model local LLM (`vajra-analyst-lite`) routing under 2s with automatic keyword-based offline fallback, conversation trimming, and security guardrails
 
 ---
 
@@ -92,7 +93,14 @@ All agents support **real testbed** and **simulated fallback** modes — same co
 
 ## Current Status
 
-**MVP v1.0** — All 4 pipeline steps implemented with mocked testbed data and full frontend UI.  
+**MVP v1.0 & Local LLM Integration** — All 4 pipeline steps implemented with mocked testbed data and full frontend UI.
+- **Optimized Tool Router**: Integrates a single-model local LLM (`vajra-analyst-lite`) with optimized token limits (<500 token system prompt, 1024 context, temperature=0.0) reducing routing latency to <2 seconds.
+- **Offline Mode & Fallback**: Automatically falls back to a fast, offline keyword-based pattern router if the local LLM times out or is unavailable.
+- **Conversation Management**: Automatically trims history to the last 2 message pairs to control token counts while maintaining session state.
+- **Security & Scope Guardrails**: Filters out-of-scope queries and rejects privilege escalation/credential requests directly at the routing level.
+- **UI Mode Status Indicators**: Renders real-time indicators for Routing Mode (LLM vs. Offline) and Data Source (Real vs. Simulated) in the UI header and message cards.
+- **Hypothesis Testing**: Includes a robust suite of property-based tests verifying prompt size, routing accuracy, security blocks, and performance.
+
 Real testbed (Conpot + OpenPLC) auto-detected when connected — zero code changes required.
 
-Next priorities: Local LLM integration for natural-language Planner, persistent database, and full 12-agent roadmap. See [`Docs/tasks.md`](Docs/tasks.md).
+Next priorities: Persistent database integration, what-if simulations, compliance mapping (IEC 62443 / NIST SP 800-82), and full 12-agent roadmap. See [`Docs/tasks.md`](Docs/tasks.md).

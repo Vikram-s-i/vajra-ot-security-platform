@@ -35,6 +35,10 @@ from agents.vulnerability_agent import VulnerabilityAssessmentAgent
 from agents.recommendation_agent import RecommendationAgent
 from agents.testbed_detector import TestbedDetector
 from severity.severity_tagger import SeverityTagger, PrioritizationEngine
+from orchestration.tool_router import (
+    ToolRouter, ToolRouterRequest, ToolRouterResponse,
+    trim_conversation_history
+)
 
 logger = logging.getLogger(__name__)
 
@@ -51,6 +55,9 @@ class Planner:
     def __init__(self):
         self.state = "IDLE"
         self.selected_model = "auto"
+
+        # Tool Router for optimized LLM-based tool selection
+        self.tool_router = ToolRouter(model="vajra-analyst-lite", timeout=5.0)
 
         # Agent instances (stateless — safe to reuse across turns)
         self.discovery_agent = DiscoveryAgent(target_subnet="127.0.0.1")
@@ -223,138 +230,112 @@ Current Live Session State:
         msg_lower = message.strip().lower()
         self.selected_model = model
 
+        # Determine data source label
+        data_source = "real" if self.testbed_available else "simulated"
+
         # If waiting for authorization gate
         if self.state == "AWAITING_SCAN_AUTH":
             async for event in self._handle_scan_auth(msg_lower):
-                yield event
-            return
-
-        if not use_llm:
-            yield {"type": "status", "agent": "Planner", "message": "Parsing query with offline regex matcher..."}
-            await asyncio.sleep(0.3)
-            async for event in self._handle_message_fallback(message):
-                yield event
+                yield self._add_indicators(event, "llm" if use_llm else "offline", data_source)
             return
 
         # Record user message in history
         self.conversation_history.append({"role": "user", "content": message})
 
-        yield {"type": "status", "agent": "Planner", "message": "Analyzing inputs with local security analyst model…"}
+        # Trim conversation history to last 2 pairs
+        self.conversation_history = trim_conversation_history(
+            self.conversation_history, max_pairs=2
+        )
+
+        # Build Tool Router request with minimal context (counts only)
+        router_request = ToolRouterRequest(
+            user_message=message,
+            discovered_count=len(self.session_data.get("discovered_assets", [])),
+            identified_count=len(self.session_data.get("identified_assets", [])),
+            findings_count=len(self.session_data.get("prioritized_findings", [])),
+            recommendations_count=len(self.session_data.get("recommendations", [])),
+        )
+
+        if use_llm:
+            yield self._add_indicators(
+                {"type": "status", "agent": "Planner", "message": "Analyzing inputs with local security analyst model…"},
+                "llm", data_source
+            )
+        else:
+            yield self._add_indicators(
+                {"type": "status", "agent": "Planner", "message": "Parsing query with offline keyword matcher..."},
+                "offline", data_source
+            )
         await asyncio.sleep(0.3)
 
-        # Trim conversation history to last 4 messages to prevent context window overflow
-        if len(self.conversation_history) > 4:
-            self.conversation_history = self.conversation_history[-4:]
+        # Use Tool Router for classification
+        router_response = self.tool_router.route(router_request, use_llm=use_llm)
+        mode = router_response.mode
 
-        system_prompt = self._get_system_prompt()
-        messages = [{"role": "system", "content": system_prompt}] + self.conversation_history
+        logger.info(
+            f"Tool Router result: tool={router_response.tool}, error={router_response.error}, "
+            f"mode={mode}, time={router_response.response_time_ms:.1f}ms"
+        )
 
-        if self.selected_model == "auto":
-            primary_model = "vajra-analyst-lite"
-            fallback_model = "vajra-analyst"
-        else:
-            primary_model = self.selected_model
-            fallback_model = "vajra-analyst-lite" if primary_model == "vajra-analyst" else "vajra-analyst"
+        # Handle rejection (security violation or out-of-scope)
+        if router_response.should_reject():
+            self.conversation_history.append(
+                {"role": "assistant", "content": router_response.response}
+            )
+            yield self._add_indicators(
+                {"type": "chunk", "text": router_response.response},
+                mode, data_source
+            )
+            return
 
-        try:
-            response = None
-            try:
-                # Query primary model first
-                response = await aclient.chat(
-                    model=primary_model,
-                    messages=messages,
-                    tools=self._get_tools(),
-                    options={"temperature": 0.1, "num_predict": 80, "num_ctx": 2048}
-                )
-            except Exception:
-                # Fallback to alternative model
-                response = await aclient.chat(
-                    model=fallback_model,
-                    messages=messages,
-                    tools=self._get_tools(),
-                    options={"temperature": 0.1, "num_predict": 80, "num_ctx": 2048}
-                )
-            
-            assistant_msg = response.get("message", {})
-            tool_calls = assistant_msg.get("tool_calls", [])
-            content = assistant_msg.get("content", "")
+        # Handle valid tool call
+        if router_response.is_valid_tool():
+            async for event in self._execute_tool(router_response.tool):
+                yield self._add_indicators(event, mode, data_source)
+            return
 
-            # Fallback parsing for models that output JSON tool calls in the content field (e.g. 1.5B)
-            if not tool_calls and content:
-                import re
-                import json
-                json_match = re.search(r"```json\s*(.*?)\s*```", content, re.DOTALL)
-                json_str = json_match.group(1).strip() if json_match else content.strip()
+        # No tool, no error → knowledge question or conversational response
+        if router_response.response:
+            # For LLM mode, try to get a richer answer from the LLM summary path
+            if use_llm:
                 try:
-                    parsed_json = json.loads(json_str)
-                    if isinstance(parsed_json, dict) and "name" in parsed_json:
-                        tool_calls = [{
-                            "function": {
-                                "name": parsed_json["name"],
-                                "arguments": parsed_json.get("arguments", {})
-                            }
-                        }]
+                    async for event in self._get_llm_summary():
+                        yield self._add_indicators(event, mode, data_source)
+                    return
                 except Exception:
                     pass
-            
-            if tool_calls:
-                for tool_call in tool_calls:
-                    name = tool_call.get("function", {}).get("name")
-                    if name:
-                        async for event in self._execute_tool(name):
-                            yield event
-                        return
 
-            # No tool call was selected; try regex inference as a safety net
-            msg_lower = message.strip().lower()
-            inferred_tool = None
-            if any(p in msg_lower for p in ["scan", "discover"]):
-                inferred_tool = "discover_assets"
-            elif any(p in msg_lower for p in ["fix", "remediat", "recommend", "solve", "patch", "how", "plan"]):
-                inferred_tool = "generate_remediation_plan"
-            elif any(p in msg_lower for p in ["vulnerabilit", "vuln", "security", "risk", "problem", "issue", "assess"]):
-                inferred_tool = "assess_vulnerabilities"
-            elif any(p in msg_lower for p in ["what do", "identify", "function", "role", "what are", "enrich"]):
-                inferred_tool = "identify_vendors_and_roles"
+            self.conversation_history.append(
+                {"role": "assistant", "content": router_response.response}
+            )
+            yield self._add_indicators(
+                {"type": "chunk", "text": router_response.response},
+                mode, data_source
+            )
+            return
 
-            if inferred_tool:
-                logger.info(f"LLM output text instead of tool call. Inferred {inferred_tool} via regex.")
-                async for event in self._execute_tool(inferred_tool):
-                    yield event
-                return
+        # Fallback help
+        async for event in self._fallback_help():
+            yield self._add_indicators(event, mode, data_source)
 
-            # Both tool and regex failed; yield LLM conversational text
-            content = assistant_msg.get("content", "")
-            if content:
-                self.conversation_history.append({"role": "assistant", "content": content})
-                yield {"type": "chunk", "text": content}
-            else:
-                yield {"type": "chunk", "text": "I received your request but did not detect a command action. Can you clarify if you want to discover, identify, assess, or remediate?"}
-
-        except Exception as e:
-            logger.error("Local LLM Planner failed, falling back to keyword logic: %s", e)
-            yield {"type": "status", "agent": "Planner", "message": "⚠️ Local LLM offline. Running standard offline parser fallback…"}
-            await asyncio.sleep(0.4)
-            async for event in self._handle_message_fallback(message):
-                yield event
+    def _add_indicators(self, event: dict, mode: str, data_source: str) -> dict:
+        """Add mode and data_source indicators to a WebSocket event."""
+        event["mode"] = mode
+        event["data_source"] = data_source
+        return event
 
     async def _handle_message_fallback(self, message: str):
-        """Standard regex/keyword fallback when local LLM is offline."""
-        msg_lower = message.strip().lower()
-        inferred_tool = None
-        
-        if any(p in msg_lower for p in ["scan", "discover"]):
-            inferred_tool = "discover_assets"
-        elif any(p in msg_lower for p in ["fix", "remediat", "recommend", "solve", "patch", "how", "plan"]):
-            inferred_tool = "generate_remediation_plan"
-        elif any(p in msg_lower for p in ["vulnerabilit", "vuln", "security", "risk", "problem", "issue", "assess"]):
-            inferred_tool = "assess_vulnerabilities"
-        elif any(p in msg_lower for p in ["what do", "identify", "function", "role", "what are", "enrich"]):
-            inferred_tool = "identify_vendors_and_roles"
-            
-        if inferred_tool:
-            async for event in self._execute_tool(inferred_tool):
+        """Standard keyword fallback when local LLM is offline. Uses ToolRouter keywords."""
+        request = ToolRouterRequest(user_message=message)
+        response = self.tool_router.route_with_keywords(request)
+
+        if response.is_valid_tool():
+            async for event in self._execute_tool(response.tool):
                 yield event
+            return
+
+        if response.should_reject():
+            yield {"type": "chunk", "text": response.response}
             return
 
         async for event in self._fallback_help():

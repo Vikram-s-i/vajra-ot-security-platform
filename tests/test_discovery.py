@@ -41,15 +41,55 @@ def test_active_discovery_authorized_local():
     """
     Verification: Scanning localhost with authorization discovers open ports.
     """
-    agent = DiscoveryAgent(target_subnet="127.0.0.1")
-    res = agent.active_discovery(target_ip="127.0.0.1", authorized=True)
-    
-    assert res is not None
-    assert res["ip"] == "127.0.0.1"
-    assert res["active_discovered"] is True
-    
-    # Ports 5020 and 1020 must be open in our simulated environment
-    assert 5020 in res["ports"]
-    assert 1020 in res["ports"]
-    assert "Modbus TCP (Vajra Emulated)" in res["protocols"]
-    assert "Siemens S7Comm (Vajra Emulated)" in res["protocols"]
+    # Spin up temporary TCP listeners on ports 5020 and 1020
+    listeners = []
+    threads = []
+    stop_event = threading.Event()
+
+    def run_listener(port):
+        try:
+            s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+            s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            s.bind(("127.0.0.1", port))
+            s.listen(1)
+            listeners.append(s)
+            while not stop_event.is_set():
+                s.settimeout(0.5)
+                try:
+                    conn, addr = s.accept()
+                    conn.close()
+                except socket.timeout:
+                    continue
+        except Exception:
+            pass
+
+    for port in [5020, 1020]:
+        t = threading.Thread(target=run_listener, args=(port,), daemon=True)
+        t.start()
+        threads.append(t)
+
+    # Allow time for threads to start
+    time.sleep(0.5)
+
+    try:
+        agent = DiscoveryAgent(target_subnet="127.0.0.1")
+        res = agent.active_discovery(target_ip="127.0.0.1", authorized=True)
+        
+        assert res is not None
+        assert res["ip"] == "127.0.0.1"
+        assert res["active_discovered"] is True
+        
+        # Ports 5020 and 1020 must be open in our simulated environment
+        assert 5020 in res["ports"]
+        assert 1020 in res["ports"]
+        assert "Modbus TCP (Vajra Emulated)" in res["protocols"]
+        assert "Siemens S7Comm (Vajra Emulated)" in res["protocols"]
+    finally:
+        stop_event.set()
+        for s in listeners:
+            try:
+                s.close()
+            except Exception:
+                pass
+        for t in threads:
+            t.join(timeout=1.0)

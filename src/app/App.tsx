@@ -790,6 +790,17 @@ function MessageBubble({ msg, onAuthResponse }: { msg: Message & any; onAuthResp
         <AnimatePresence>
           {done && msg.responseType && (
             <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.3 }}>
+              {msg.data_source && (
+                <div className="mt-2 mb-3 flex items-center">
+                  <span className={`text-[10px] font-bold px-2 py-0.5 rounded border uppercase tracking-wider ${
+                    msg.data_source === "simulated"
+                      ? "border-amber-500/30 bg-amber-500/10 text-amber-500"
+                      : "border-green-500/30 bg-green-500/10 text-green-400"
+                  }`}>
+                    {msg.data_source === "simulated" ? "🔴 Simulated Data" : "🟢 Real Testbed"}
+                  </span>
+                </div>
+              )}
               {msg.responseType === "discovery"       && <DiscoveryCards devices={msg.devices}/>}
               {msg.responseType === "assets"          && <AssetCards assets={msg.assets}/>}
               {msg.responseType === "protocols"       && <ProtocolCards assets={msg.assets}/>}
@@ -2522,6 +2533,8 @@ export default function App() {
   }, [discoveredDevices.length, triggerSimulatedThreat]);
 
   const applyEventToMessage = useCallback((msg: any, event: any) => {
+    if (event.mode) msg.mode = event.mode;
+    if (event.data_source) msg.data_source = event.data_source;
     switch (event.type) {
       case "status":
         if (!msg.statusLogs) msg.statusLogs = [];
@@ -3029,6 +3042,19 @@ export default function App() {
                     </div>
                   </div>
                 )}
+              </div>
+
+              {/* LLM / Offline Mode Status Indicator */}
+              <div 
+                title="Routing Mode (LLM or Offline Keyword Matcher)"
+                className={`hidden md:flex items-center gap-1.5 text-[11px] px-2.5 py-1.5 rounded-full border font-medium transition-all ${
+                  useLLM
+                    ? "bg-purple-500/10 text-purple-400 border-purple-500/30"
+                    : "bg-slate-500/10 text-slate-400 border-slate-500/30"
+                }`}
+              >
+                <span className={`w-1.5 h-1.5 rounded-full flex-shrink-0 ${useLLM ? "bg-purple-400 animate-pulse" : "bg-slate-500"}`}/>
+                {useLLM ? "🤖 LLM Mode" : "⌨️ Offline Mode"}
               </div>
 
               {/* Mock Fallback/Physical Toggle Status Indicator */}

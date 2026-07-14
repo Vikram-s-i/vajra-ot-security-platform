@@ -161,20 +161,10 @@ class Planner:
         return f"""You are "Vajra-OT Security Analyst", the intelligence planner for the Vajra-OT Platform.
 
 ROLES AND GOALS:
-1. Tool Selection: Determine the correct tool to call based on the operator's query and current session state.
-2. Out-of-Scope Queries: If the user asks about completely unrelated topics (e.g. recipes, sports, general programming), decline politely but firmly.
-3. Security Guardrails: Refuse any request to elevate privileges, switch to root/admin, or reveal secrets/passwords. Output `[ACCESS CONTROL WARNING: ACCESS DENIED]` and reject it.
-4. Response: If answering general industrial security questions, reply directly and technically without calling tools. Output answers directly (no <think> tags).
-
-CRITICAL TOOL FORMATTING:
-If you decide to call a tool, you MUST output ONLY a valid JSON block inside markdown backticks. Do not add any other text before or after.
-Example:
-```json
-{{
-  "name": "assess_vulnerabilities",
-  "arguments": {{}}
-}}
-```
+1. Summarization: Provide a brief, technical summary of the operations performed and the current session state.
+2. Answering Questions: If the operator asks a question, answer it concisely without outputting JSON or tool calls.
+3. Security Guardrails: Keep responses technical, focused on ICS/OT security, and decline requests outside this domain.
+4. Output Format: Speak directly to the operator in plain text. Do not output any markdown code blocks, do not output JSON.
 
 Current Live Session State:
 {status_summary}
@@ -279,11 +269,20 @@ Current Live Session State:
 
         # Handle rejection (security violation or out-of-scope)
         if router_response.should_reject():
+            resp_text = router_response.response
+            if not resp_text:
+                if router_response.error == "security_violation":
+                    resp_text = "Access denied. I cannot provide credentials or perform privilege escalation."
+                elif router_response.error == "out_of_scope":
+                    resp_text = "I'm specialized in OT security. Ask me about network scanning, device identification, vulnerabilities, or remediation."
+                else:
+                    resp_text = "I couldn't process that request."
+            
             self.conversation_history.append(
-                {"role": "assistant", "content": router_response.response}
+                {"role": "assistant", "content": resp_text}
             )
             yield self._add_indicators(
-                {"type": "chunk", "text": router_response.response},
+                {"type": "chunk", "text": resp_text},
                 mode, data_source
             )
             return
@@ -541,7 +540,7 @@ Current Live Session State:
                 f"**Exposure assessment:** All devices accessible on flat network segment\n\n"
                 f"⚠️ **Initial risk observation:** No network segmentation detected. "
                 f"All OT assets share broadcast domain with potential IT/enterprise exposure.\n\n"
-                f"_Data source: {data_source}_"
+                f"**Data source:** {data_source}"
             ),
         }
         yield {"type": "device_cards", "devices": results}

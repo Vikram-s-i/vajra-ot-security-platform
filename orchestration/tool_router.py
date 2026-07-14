@@ -253,7 +253,7 @@ class ToolRouter:
         response_times: List of response times (ms) for performance tracking
     """
     
-    def __init__(self, model: str = "vajra-analyst-lite", timeout: float = 5.0):
+    def __init__(self, model: str = "vajra-analyst-lite", timeout: float = 15.0):
         """
         Initialize tool router with LLM client.
         

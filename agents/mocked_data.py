@@ -13,7 +13,9 @@ MOCKED_DISCOVERED_ASSETS = [
         "discovery_method": "passive_arp",
         "first_seen": "2026-07-03T10:00:00Z",
         "last_seen": "2026-07-03T10:30:00Z",
-        "status": "active"
+        "status": "active",
+        "protocols": ["Modbus TCP", "S7Comm"],
+        "criticality": "Critical"
     },
     {
         "id": "asset-002",
@@ -23,7 +25,9 @@ MOCKED_DISCOVERED_ASSETS = [
         "discovery_method": "passive_arp",
         "first_seen": "2026-07-03T10:00:00Z",
         "last_seen": "2026-07-03T10:30:00Z",
-        "status": "active"
+        "status": "active",
+        "protocols": ["Modbus TCP"],
+        "criticality": "High"
     },
     {
         "id": "asset-003",
@@ -33,7 +37,9 @@ MOCKED_DISCOVERED_ASSETS = [
         "discovery_method": "passive_arp",
         "first_seen": "2026-07-03T10:00:00Z",
         "last_seen": "2026-07-03T10:30:00Z",
-        "status": "active"
+        "status": "active",
+        "protocols": ["Modbus TCP", "SNMP"],
+        "criticality": "Medium"
     },
     {
         "id": "asset-004",
@@ -43,7 +49,9 @@ MOCKED_DISCOVERED_ASSETS = [
         "discovery_method": "passive_arp",
         "first_seen": "2026-07-03T10:00:00Z",
         "last_seen": "2026-07-03T10:30:00Z",
-        "status": "active"
+        "status": "active",
+        "protocols": ["Modbus TCP"],
+        "criticality": "Critical"
     },
     {
         "id": "asset-005",
@@ -53,7 +61,9 @@ MOCKED_DISCOVERED_ASSETS = [
         "discovery_method": "passive_arp",
         "first_seen": "2026-07-03T10:00:00Z",
         "last_seen": "2026-07-03T10:30:00Z",
-        "status": "active"
+        "status": "active",
+        "protocols": ["S7Comm"],
+        "criticality": "Low"
     }
 ]
 

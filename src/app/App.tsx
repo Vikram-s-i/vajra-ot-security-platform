@@ -164,19 +164,31 @@ function detectIntent(q: string): ResponseType {
 
 function useStreamText(full: string, enabled: boolean) {
   const [shown, setShown] = useState(enabled ? "" : full);
-  const [done,  setDone]  = useState(!enabled);
+  
+  useEffect(() => {
+    if (!enabled) {
+      setShown(full);
+    }
+  }, [enabled, full]);
+
   useEffect(() => {
     if (!enabled) return;
-    let i = 0;
-    const ms = Math.max(6, Math.min(20, Math.floor(1400 / full.length)));
+    
     const t = setInterval(() => {
-      i++;
-      setShown(full.slice(0, i));
-      if (i >= full.length) { clearInterval(t); setDone(true); }
-    }, ms);
+      setShown(prev => {
+        if (prev.length < full.length) {
+          // If we're far behind (e.g. real stream chunk arrived), type faster
+          const step = Math.max(1, Math.floor((full.length - prev.length) / 5));
+          return full.slice(0, prev.length + step);
+        }
+        return prev;
+      });
+    }, 15);
+    
     return () => clearInterval(t);
-  }, []); // eslint-disable-line
-  return { shown, done };
+  }, [full, enabled]);
+
+  return { shown, done: !enabled };
 }
 
 // ─── Vajra Logo ───────────────────────────────────────────────────────────────
@@ -266,7 +278,7 @@ function RenderText({ text, cursor }: { text: string; cursor: boolean }) {
       <ul key={nodes.length} className="space-y-1.5 my-2">
         {buf.map((item, i) => (
           <li key={i} className="flex items-start gap-2.5 text-sm text-muted-foreground leading-relaxed">
-            <span className="w-1.5 h-1.5 rounded-full bg-primary/60 flex-shrink-0 mt-[7px]"/>
+            <span className="flex-shrink-0 font-bold text-primary/60" style={{ transform: "translateY(-1px)" }}>•</span>
             <span>{inlineParts(item)}</span>
           </li>
         ))}
@@ -278,7 +290,10 @@ function RenderText({ text, cursor }: { text: string; cursor: boolean }) {
   lines.forEach((line, i) => {
     const tr = line.trim();
     if (!tr) { flush(); nodes.push(<div key={nodes.length} className="h-2"/>); return; }
-    if (tr.startsWith("- ") || tr.startsWith("• ")) { buf.push(tr.replace(/^[-•]\s/, "")); return; }
+    if (tr.startsWith("- ") || tr.startsWith("• ") || tr.startsWith("* ") || /^\d+\.\s/.test(tr)) { 
+      buf.push(tr.replace(/^([-•*]|\d+\.)\s/, "")); 
+      return; 
+    }
     flush();
     const isLast = i === lines.length - 1;
     nodes.push(
@@ -694,7 +709,7 @@ function RightPanel({ item, onClose }: { item: RightPanelItem; onClose: () => vo
 
 // ─── Message Bubble ───────────────────────────────────────────────────────────
 
-function MessageBubble({ msg, onAuthResponse }: { msg: Message & any; onAuthResponse?: (resp: string) => void }) {
+function MessageBubble({ msg, onAuthResponse, onRegenerate }: { msg: Message & any; onAuthResponse?: (resp: string) => void; onRegenerate?: () => void }) {
   const { shown, done } = useStreamText(msg.content, msg.isNew === true);
   const [copied, setCopied] = useState(false);
   const [logsExpanded, setLogsExpanded] = useState(true);
@@ -722,6 +737,15 @@ function MessageBubble({ msg, onAuthResponse }: { msg: Message & any; onAuthResp
         <div className="flex items-center gap-2 mb-2">
           <span className="text-xs font-semibold text-amber-400">Vajra OT</span>
           <span className="text-[11px] text-muted-foreground">{msg.timestamp.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</span>
+          {msg.data_source && (
+            <span className={`ml-2 text-[9px] font-bold px-1.5 py-0.5 rounded border uppercase tracking-wider ${
+              msg.data_source === "simulated"
+                ? "border-amber-500/30 bg-amber-500/10 text-amber-500"
+                : "border-green-500/30 bg-green-500/10 text-green-400"
+            }`}>
+              {msg.data_source === "simulated" ? "Simulated Data" : "Real Testbed"}
+            </span>
+          )}
         </div>
         
         {/* Render status logs if they exist */}
@@ -790,17 +814,6 @@ function MessageBubble({ msg, onAuthResponse }: { msg: Message & any; onAuthResp
         <AnimatePresence>
           {done && msg.responseType && (
             <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.3 }}>
-              {msg.data_source && (
-                <div className="mt-2 mb-3 flex items-center">
-                  <span className={`text-[10px] font-bold px-2 py-0.5 rounded border uppercase tracking-wider ${
-                    msg.data_source === "simulated"
-                      ? "border-amber-500/30 bg-amber-500/10 text-amber-500"
-                      : "border-green-500/30 bg-green-500/10 text-green-400"
-                  }`}>
-                    {msg.data_source === "simulated" ? "🔴 Simulated Data" : "🟢 Real Testbed"}
-                  </span>
-                </div>
-              )}
               {msg.responseType === "discovery"       && <DiscoveryCards devices={msg.devices}/>}
               {msg.responseType === "assets"          && <AssetCards assets={msg.assets}/>}
               {msg.responseType === "protocols"       && <ProtocolCards assets={msg.assets}/>}
@@ -814,7 +827,7 @@ function MessageBubble({ msg, onAuthResponse }: { msg: Message & any; onAuthResp
           <button onClick={copy} className="flex items-center gap-1.5 text-[11px] text-muted-foreground hover:text-foreground px-2 py-1 rounded-md hover:bg-secondary transition-colors">
             {copied ? <Check className="w-3 h-3"/> : <Copy className="w-3 h-3"/>}{copied ? "Copied" : "Copy"}
           </button>
-          <button className="flex items-center gap-1.5 text-[11px] text-muted-foreground hover:text-foreground px-2 py-1 rounded-md hover:bg-secondary transition-colors"><RefreshCw className="w-3 h-3"/>Regenerate</button>
+          <button onClick={onRegenerate} className="flex items-center gap-1.5 text-[11px] text-muted-foreground hover:text-foreground px-2 py-1 rounded-md hover:bg-secondary transition-colors"><RefreshCw className="w-3 h-3"/>Regenerate</button>
           <button className="p-1 rounded-md hover:bg-secondary text-muted-foreground hover:text-green-400 transition-colors"><ThumbsUp className="w-3.5 h-3.5"/></button>
           <button className="p-1 rounded-md hover:bg-secondary text-muted-foreground hover:text-red-400 transition-colors"><ThumbsDown className="w-3.5 h-3.5"/></button>
         </div>
@@ -1977,7 +1990,8 @@ function ChatArea({
   recommendations = [],
   selectedModel,
   setSelectedModel,
-  onStop
+  onStop,
+  onRegenerate
 }: { 
   messages: Message[]; 
   isTyping: boolean; 
@@ -1990,6 +2004,7 @@ function ChatArea({
   selectedModel: string;
   setSelectedModel: (val: string) => void;
   onStop: () => void;
+  onRegenerate?: () => void;
 }) {
   const [input, setInput] = useState("");
   const [modelMenuOpen, setModelMenuOpen] = useState(false);
@@ -2051,7 +2066,7 @@ function ChatArea({
       ) : (
         <div className="flex-1 overflow-y-auto">
           <div className="max-w-3xl mx-auto px-4 py-8 space-y-8">
-            {messages.map(m => <MessageBubble key={m.id} msg={m} onAuthResponse={onAuthResponse}/>)}
+            {messages.map(m => <MessageBubble key={m.id} msg={m} onAuthResponse={onAuthResponse} onRegenerate={onRegenerate}/>)}
             <AnimatePresence>{isTyping && <TypingBubble/>}</AnimatePresence>
             <div ref={bottomRef}/>
           </div>
@@ -2531,6 +2546,44 @@ export default function App() {
     }, 8000);
     return () => clearInterval(timer);
   }, [discoveredDevices.length, triggerSimulatedThreat]);
+
+  const handleRegenerate = () => {
+    if (isTyping) return;
+    const lastUserMsg = [...messages].reverse().find(m => m.role === "user");
+    if (!lastUserMsg) return;
+
+    const socket = wsRef.current;
+    if (!socket || socket.readyState !== WebSocket.OPEN) return;
+
+    setIsTyping(true);
+
+    const lastAssistantMsg = [...messages].reverse().find(m => m.role === "assistant");
+    if (lastAssistantMsg) {
+      activeMsgId.current = lastAssistantMsg.id;
+      setMessages(prev => prev.map(m => m.id === lastAssistantMsg.id ? { 
+        ...m, 
+        content: "", 
+        isNew: true, 
+        statusLogs: [], 
+        responseType: undefined,
+        devices: undefined,
+        assets: undefined,
+        findings: undefined,
+        recommendations: undefined
+      } : m));
+    } else {
+      const aiId = "assistant-" + Date.now();
+      activeMsgId.current = aiId;
+      setMessages(prev => [...prev, { id: aiId, role: "assistant", content: "", timestamp: new Date(), isNew: true }]);
+    }
+
+    try {
+      socket.send(JSON.stringify({ message: lastUserMsg.content, use_llm: useLLM, model: selectedModel }));
+    } catch (err) {
+      console.error(err);
+      setIsTyping(false);
+    }
+  };
 
   const applyEventToMessage = useCallback((msg: any, event: any) => {
     if (event.mode) msg.mode = event.mode;
@@ -3119,6 +3172,7 @@ export default function App() {
                         selectedModel={selectedModel}
                         setSelectedModel={setSelectedModel}
                         onStop={stopGeneration}
+                        onRegenerate={handleRegenerate}
                       />
                     </motion.div>
                   )}

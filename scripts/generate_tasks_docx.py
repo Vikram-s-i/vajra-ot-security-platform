@@ -254,11 +254,12 @@ def build_document(output_path: str):
     doc.add_paragraph(
         "• Implemented: Discovery Agent (discovery_agent.py), Asset Identification (asset_identification_agent.py), "
         "Protocol Detection (protocol_detection_agent.py), Process Intelligence (process_intelligence_agent.py), "
-        "Vulnerability Assessment (vulnerability_agent.py), Curated CVE List (curated_cve_list.py), Recommendation Agent.\n"
+        "Vulnerability Assessment (vulnerability_agent.py), Curated CVE List (curated_cve_list.py), Recommendation Agent, "
+        "Testbed auto-detector & simulation fallback (testbed_detector.py).\n"
         "• Remaining Tasks (13 Epics):\n"
-        "  1. Digital Twin / Deception Agent (digital_twin_agent.py): Dynamic Conpot sandbox mirroring suspect devices.\n"
-        "  2. Exploit Proof-of-Concept Validation: Safely verifies vulnerabilities against the digital twin sandbox.\n"
-        "  3. Live Multi-Device Testbed Pass: Full dry-run against physical/containerized OpenPLC and Conpot targets.\n"
+        "  1. Live Testbed Connection & Socket Validation: Currently running in Simulated Fallback mode; pending spinning up live OpenPLC/Conpot containers (ports 502, 102, 4840) to validate scans against live network sockets.\n"
+        "  2. Digital Twin / Deception Agent (digital_twin_agent.py): Dynamic Conpot sandbox mirroring suspect devices.\n"
+        "  3. Exploit Proof-of-Concept Validation: Safely verifies vulnerabilities against the digital twin sandbox.\n"
         "  4. Live Threat Feed Integration: Real-time automated ingestion from CISA ICS-CERT advisories and NVD.\n"
         "  5. Process Intelligence Labeled Dataset & Benchmark: 100-device evaluation targeting >=90% role accuracy.\n"
         "  6. Multi-VLAN Purdue Model Extension: Enhances heuristic rules for Level 0-4 segmentation across plants.\n"
@@ -423,9 +424,17 @@ def build_document(output_path: str):
         title="IMMEDIATE NEXT SPRINT"
     )
     
-    # Save document
-    doc.save(output_path)
-    print(f"\n[OK] Document successfully generated: {output_path}")
+    # Save document with fallback if locked by Microsoft Word
+    try:
+        doc.save(output_path)
+        print(f"\n[OK] Document successfully generated: {output_path}")
+    except PermissionError:
+        base, ext = os.path.splitext(output_path)
+        fallback_path = f"{base}_updated{ext}"
+        doc.save(fallback_path)
+        print(f"\n[NOTE] Primary file '{os.path.basename(output_path)}' is currently open in Microsoft Word.")
+        print(f"[OK] Saved updated copy to: {fallback_path}")
+        print("To update the primary file, close Microsoft Word and re-run this script.")
 
 
 if __name__ == "__main__":

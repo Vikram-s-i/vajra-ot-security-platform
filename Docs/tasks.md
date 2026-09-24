@@ -105,7 +105,8 @@ The team consists of 4 distinct engineering owners with explicit parallel tracks
   - Planted misconfigurations: default vendor credentials (`admin:admin`), unauthenticated Modbus write functions, outdated firmware
   - Clean state reset script: `testbed/reset.sh`
   - Testbed detection and mocked fallback: `agents/testbed_detector.py`
-  - _Person B_ — **Implemented (Simulation Fallback Active; live container pass pending physical lab execution)**
+  - _Person B_ — **Implemented (Simulation Fallback Active)**
+  - [ ] **PENDING TASK: Live Testbed Connection & Socket Validation** — Spin up live OpenPLC/Conpot containers (ports 502, 102, 4840) on the local/VLAN interface and confirm the active probes run against real live sockets rather than falling back to mocked data.
 
 - [x] 6. Implement Agent 3 — Discovery Agent (passive-first) `[PARALLEL]`
   - `agents/discovery_agent.py`: passive SPAN/mirror-port packet listening, ARP observation

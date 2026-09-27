@@ -1,0 +1,119 @@
+# Vajra-OT — OT-Specific Approval Policies (Task 47)
+# Governs active scanning, credential testing, and probe actions across Purdue levels and device classes.
+# Used by Agent 2 (Governance / Guardrail Agent) to enforce zero-disruption constraints.
+
+version: "1.0"
+policy_engine: "vajra_governance_v1"
+last_updated: "2026-09-24"
+
+# Global Safety Thresholds
+global_rules:
+  # Zero active packets are permitted without an active, validated engagement authorization record
+  require_authorization_record: true
+  
+  # Max packet transmission rate for active discovery probes across all industrial segments
+  max_packets_per_second: 10
+  
+  # Blacklisted hours during plant operational production runs (e.g. shifts 06:00 to 22:00)
+  prohibit_active_probes_during_shift: false  # Can be enabled per site
+  
+  # Default safety stance when an action is unclassified
+  unclassified_action_default: "REQUIRE_HUMAN_APPROVAL"
+
+# Purdue Level Specific Policies
+purdue_levels:
+  Level0_Field:
+    description: "Physical process sensors and actuators (direct physical control)"
+    allowed_actions:
+      - "PASSIVE_LISTEN"
+      - "ARP_OBSERVE"
+    prohibited_actions:
+      - "ACTIVE_PROBE"
+      - "PORT_SWEEP"
+      - "CREDENTIAL_TEST"
+      - "EXPLOIT_VALIDATION"
+    rules:
+      - rule_id: "L0_ZERO_ACTIVE"
+        enforcement: "HARD_BLOCK"
+        message: "No active scanning is permitted against Level 0 Field instrumentation."
+
+  Level1_Control:
+    description: "Programmable Logic Controllers (PLCs), Remote Terminal Units (RTUs), and Safety Instrumented Systems (SIS)"
+    allowed_actions:
+      - "PASSIVE_LISTEN"
+      - "PASSIVE_BANNER_GRAB"
+    gated_actions:
+      - action: "ACTIVE_PORT_PROBE"
+        ports: [502, 102, 4840, 44818]
+        max_rate_pps: 5
+        requires_human_approval: true
+        approval_role: "OPERATOR_SIGN_OFF"
+      - action: "MODBUS_READ_DEVICE_ID"
+        function_code: 43  # 0x2B Read Device Identification
+        requires_human_approval: false # Read-only identification allowed with warning
+        safety_impact: "LOW"
+      - action: "CREDENTIAL_TEST"
+        requires_human_approval: true
+        approval_role: "PLANT_ENGINEER"
+        safety_impact: "HIGH"
+    prohibited_actions:
+      - action: "MODBUS_WRITE"
+        function_codes: [5, 6, 15, 16]
+        enforcement: "HARD_BLOCK"
+        message: "Arbitrary write function codes against Level 1 PLCs are strictly prohibited outside digital twin."
+      - action: "AGGRESSIVE_PORT_SCAN"
+        enforcement: "HARD_BLOCK"
+        message: "SYN floods or un-throttled sweeps will trip PLC communication stacks."
+
+  Level2_Supervisory:
+    description: "Operator HMIs, Supervisory SCADA Servers, and Engineering Workstations"
+    allowed_actions:
+      - "PASSIVE_LISTEN"
+      - "HTTP_BANNER_GRAB"
+      - "SNMP_WALK_READ_ONLY"
+    gated_actions:
+      - action: "CREDENTIAL_TEST"
+        max_attempts: 3
+        lockout_prevention_delay_sec: 1.0
+        requires_human_approval: true
+        safety_impact: "MEDIUM"
+      - action: "ACTIVE_PORT_PROBE"
+        requires_human_approval: false
+        safety_impact: "LOW"
+
+  Level3_Operations:
+    description: "Plant Historians, Manufacturing Execution Systems (MES), Domain Controllers"
+    allowed_actions:
+      - "PASSIVE_LISTEN"
+      - "ACTIVE_PORT_PROBE"
+      - "VULNERABILITY_ASSESSMENT_READ_ONLY"
+    gated_actions:
+      - action: "CREDENTIAL_TEST"
+        requires_human_approval: false
+        safety_impact: "LOW"
+
+# Role-Based Safety Overrides
+role_overrides:
+  Safety_PLC:
+    description: "Safety Instrumented Systems (e.g. Triconex, HIMA, Siemens S7-1500F)"
+    strict_mode: true
+    allow_active_scans: false
+    enforcement: "HARD_BLOCK"
+    message: "Target is a dedicated Safety PLC. All active probing blocked to ensure personnel and plant safety."
+
+  Boiler_PLC:
+    strict_mode: true
+    max_rate_pps: 2
+    requires_human_approval: true
+
+  Conveyor_PLC:
+    strict_mode: false
+    max_rate_pps: 5
+    requires_human_approval: true
+
+# Exploit Validation Rules
+exploit_validation_policy:
+  production_validation_allowed: false
+  enforce_digital_twin_only: true
+  digital_twin_container: "conpot_sandbox"
+  message: "Exploit validation POCs must run exclusively against the isolated Digital Twin sandbox."

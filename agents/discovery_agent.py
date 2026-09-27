@@ -26,6 +26,39 @@ class DiscoveryAgent:
             4840: "OPC UA",
         }
 
+    def get_action_metadata(self, action_name: str = "active_discovery", target_ip: str = "127.0.0.1", target_role: str = "Unknown", purdue_level: str = "Level1_Control"):
+        """
+        Exposes standardized Governance ActionMetadata (Task 46).
+        Enables the Governance policy engine to audit or gate actions before firing.
+        """
+        try:
+            from governance.action_metadata import ActionMetadata, ActionType, SafetyImpact
+            if action_name == "passive_discovery":
+                return ActionMetadata(
+                    action_id="discovery_passive_listen",
+                    action_type=ActionType.PASSIVE,
+                    safety_impact=SafetyImpact.LOW,
+                    target_ip=target_ip,
+                    target_role=target_role,
+                    target_purdue_level=purdue_level,
+                    requires_human_approval=False,
+                    description="Passive listening on network ARP/traffic caches"
+                )
+            else:
+                return ActionMetadata(
+                    action_id="discovery_active_port_sweep",
+                    action_type=ActionType.ACTIVE_READ,
+                    safety_impact=SafetyImpact.MEDIUM if purdue_level == "Level1_Control" else SafetyImpact.LOW,
+                    target_ip=target_ip,
+                    target_role=target_role,
+                    target_purdue_level=purdue_level,
+                    requires_human_approval=(purdue_level == "Level1_Control"),
+                    rate_limit_pps=5 if self.safety_profile == "strict" else 10,
+                    description=f"Rate-limited TCP port sweep ({len(self.ot_ports)} OT ports)"
+                )
+        except Exception:
+            return None
+
     def passive_discovery(self, duration=3):
         """
         Perform passive monitoring of local traffic and local ARP/routing caches.

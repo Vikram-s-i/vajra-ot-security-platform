@@ -207,54 +207,132 @@ def run_s7comm_server(host="127.0.0.1", port=1020):
 
 
 # ---------------------------------------------------------------------------
-# 3. HTTP HMI Server (Port 8080)
+# 3. OpenPLC v4 HTTP & REST API Server (Port 8080)
 # ---------------------------------------------------------------------------
 class HMIHTTPHandler(BaseHTTPRequestHandler):
     def do_GET(self):
+        # OpenPLC v4 REST API: /api/v1/status
+        if self.path in ("/api/v1/status", "/api/v1/health"):
+            self.send_response(200)
+            self.send_header("Content-type", "application/json")
+            self.send_header("Server", "OpenPLC-v4 REST API Server")
+            self.end_headers()
+            status_json = (
+                '{\n'
+                '  "runtime": "OpenPLC v4.0",\n'
+                '  "version": "4.0.0-release",\n'
+                '  "status": "RUNNING",\n'
+                '  "modbus_tcp_port": 5020,\n'
+                '  "opcua_server_port": 4840,\n'
+                '  "opcua_enabled": true,\n'
+                '  "active_program": "conveyor_safety_interlock.st",\n'
+                '  "factory_io_connected": true,\n'
+                '  "security_mode": "STANDARD_WARNING_DEFAULT_CREDS"\n'
+                '}'
+            )
+            self.wfile.write(status_json.encode("utf-8"))
+            return
+
+        # OpenPLC v4 REST API: /api/v1/tags
+        if self.path == "/api/v1/tags":
+            self.send_response(200)
+            self.send_header("Content-type", "application/json")
+            self.send_header("Server", "OpenPLC-v4 REST API Server")
+            self.end_headers()
+            tags_json = (
+                '{\n'
+                '  "tags": [\n'
+                '    {"name": "CONVEYOR_RUN", "type": "BOOL", "address": "%QX0.0", "value": true},\n'
+                '    {"name": "ITEM_DETECTED", "type": "BOOL", "address": "%IX0.0", "value": true},\n'
+                '    {"name": "MOTOR_SPEED_RPM", "type": "INT", "address": "%QW0", "value": 1200},\n'
+                '    {"name": "E_STOP_INTERLOCK", "type": "BOOL", "address": "%IX0.1", "value": false}\n'
+                '  ]\n'
+                '}'
+            )
+            self.wfile.write(tags_json.encode("utf-8"))
+            return
+
         auth_header = self.headers.get("Authorization")
         # Check OpenPLC default credentials (openplc:openplc or admin:admin)
         if auth_header and ("b3BlbnBsYzpvcGVucGxj" in auth_header or "YWRtaW46YWRtaW4=" in auth_header):
             self.send_response(200)
             self.send_header("Content-type", "text/html")
-            self.send_header("Server", "OpenPLC Web Server / SIMATIC WinCC HMI v3.0")
+            self.send_header("Server", "OpenPLC-v4 Web Server / REST API v4.0")
             self.end_headers()
             html = (
-                "<html><head><title>Vajra-OT Industrial Testbed Dashboard</title></head>"
+                "<html><head><title>OpenPLC v4 Industrial Dashboard</title></head>"
                 "<body style='font-family: sans-serif; background: #0f172a; color: #f8fafc; padding: 25px;'>"
-                "<h1>🏭 Vajra-OT Live Industrial Testbed & Factory I/O Link</h1>"
+                "<h1>🏭 OpenPLC v4 Modern Industrial Runtime Dashboard</h1>"
                 "<hr style='border-color: #334155;'/>"
+                "<p><strong>OpenPLC Version:</strong> v4.0.0-release (REST API + OPC UA Active)</p>"
                 "<h3>Connected Industrial Assets:</h3>"
                 "<ul>"
                 "<li><strong>PLC-01:</strong> Siemens S7-1200 CPU 1212C [Conveyor System - Running]</li>"
                 "<li><strong>PLC-02:</strong> Schneider Modicon M221 [Packaging Station - Running]</li>"
                 "<li><strong>PLC-03:</strong> WAGO PFC200 750-8212 [Robotic Assembly - Active]</li>"
-                "<li><strong>PLC-04:</strong> OpenPLC Runtime v3 (Raspberry Pi) [Safety Interlocks - OK]</li>"
+                "<li><strong>PLC-04:</strong> OpenPLC Runtime v4 (Raspberry Pi) [Safety Interlocks - OK]</li>"
                 "<li><strong>PLC-05:</strong> Conpot Honeypot Decoy [Active Monitoring]</li>"
                 "</ul>"
-                "<p><strong>Factory I/O Status:</strong> <span style='color: #22c55e;'>CONNECTED (Modbus TCP Client Port 5020)</span></p>"
+                "<p><strong>OPC UA Server (v4 Native):</strong> <span style='color: #22c55e;'>opc.tcp://127.0.0.1:4840 [LISTENING]</span></p>"
+                "<p><strong>Factory I/O Link:</strong> <span style='color: #22c55e;'>CONNECTED (Modbus TCP Client Port 5020)</span></p>"
                 "</body></html>"
             )
             self.wfile.write(html.encode("utf-8"))
         else:
             self.send_response(401)
-            self.send_header("WWW-Authenticate", 'Basic realm="OpenPLC Web Interface"')
-            self.send_header("Server", "OpenPLC Web Server / SIMATIC WinCC HMI v3.0")
+            self.send_header("WWW-Authenticate", 'Basic realm="OpenPLC-v4 Web Interface"')
+            self.send_header("Server", "OpenPLC-v4 Web Server / REST API v4.0")
             self.send_header("Content-type", "text/html")
             self.end_headers()
-            self.wfile.write(b"<html><body><h1>401 Unauthorized</h1><p>Vajra-OT: OpenPLC Authentication Required (Default: openplc/openplc)</p></body></html>")
+            self.wfile.write(b"<html><body><h1>401 Unauthorized</h1><p>OpenPLC-v4 Authentication Required (Default: openplc/openplc)</p></body></html>")
 
     def log_message(self, format, *args):
         pass
 
 
 def run_http_hmi_server(host="127.0.0.1", port=8080):
-    """Runs the OpenPLC HTTP management interface."""
+    """Runs the OpenPLC v4 HTTP and REST API management interface."""
     try:
         httpd = HTTPServer((host, port), HMIHTTPHandler)
-        logger.info(f"OpenPLC HTTP HMI Interface active on http://{host}:{port}")
+        logger.info(f"OpenPLC v4 Web & REST API Interface active on http://{host}:{port}")
         httpd.serve_forever()
     except Exception as e:
         logger.error(f"Failed to bind HTTP HMI port {port}: {e}")
+
+
+# ---------------------------------------------------------------------------
+# 4. OpenPLC v4 Native OPC UA Server Stub (Port 4840)
+# ---------------------------------------------------------------------------
+def run_opcua_server(host="127.0.0.1", port=4840):
+    """
+    Emulates OpenPLC v4 native OPC UA server (Port 4840).
+    Responds to TCP connection requests and OPC UA Hello (HEL) message frames.
+    """
+    server = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    try:
+        server.bind((host, port))
+        server.listen(5)
+        logger.info(f"OpenPLC v4 Native OPC UA Server active on opc.tcp://{host}:{port}")
+    except Exception as e:
+        logger.error(f"Failed to bind OPC UA port {port}: {e}")
+        return
+
+    while True:
+        try:
+            client, addr = server.accept()
+            data = client.recv(1024)
+            # Check for OPC UA Hello Message ('HEL')
+            if data and len(data) >= 8 and data[:3] == b"HEL":
+                # Respond with OPC UA Acknowledge Message ('ACK')
+                # MessageType (3: "ACK"), ChunkType (1: "F"), MessageSize (4 bytes: 28),
+                # ProtocolVersion (4: 0), ReceiveBufferSize (4: 65536), SendBufferSize (4: 65536),
+                # MaxMessageSize (4: 0), MaxChunkCount (4: 0)
+                opcua_ack = b"ACKF" + (28).to_bytes(4, "little") + (0).to_bytes(4, "little") + (65536).to_bytes(4, "little") + (65536).to_bytes(4, "little") + (0).to_bytes(4, "little") + (0).to_bytes(4, "little")
+                client.sendall(opcua_ack)
+            client.close()
+        except Exception:
+            pass
 
 
 # ---------------------------------------------------------------------------
@@ -262,28 +340,34 @@ def run_http_hmi_server(host="127.0.0.1", port=8080):
 # ---------------------------------------------------------------------------
 def start_testbed():
     print("=" * 70)
-    print("🏭 VAJRA-OT: LIVE INDUSTRIAL TESTBED (OPENPLC + FACTORY I/O)")
+    print("VAJRA-OT: LIVE INDUSTRIAL TESTBED (OPENPLC v4 + FACTORY I/O)")
     print("=" * 70)
     print("Industrial Device Mapping:")
     print("  • PLC-01 [Unit 1]: Siemens S7-1200 (Conveyor System) — Modbus TCP & S7Comm")
     print("  • PLC-02 [Unit 2]: Schneider Modicon M221 (Packaging Station) — Modbus TCP")
     print("  • PLC-03 [Unit 3]: WAGO PFC200 (Robotic Assembly Cell) — Modbus TCP")
-    print("  • PLC-04 [Unit 4]: OpenPLC Runtime (Safety & Alarms) — Modbus TCP")
+    print("  • PLC-04 [Unit 4]: OpenPLC Runtime v4 (Safety & Alarms) — Modbus TCP & OPC UA")
     print("  • PLC-05 [Unit 5]: Conpot Honeypot (Deception Target) — S7Comm & Modbus")
-    print("  • Port 8080: OpenPLC Web Management HMI Console")
+    print("Active Industrial Ports:")
+    print("  • Port 5020: Modbus TCP Server (Unit IDs 1-5)")
+    print("  • Port 1020: Siemens S7Comm Server (COTP ISO-on-TCP)")
+    print("  • Port 4840: OpenPLC v4 Native OPC UA Server (opc.tcp://127.0.0.1:4840)")
+    print("  • Port 8080: OpenPLC v4 Web & REST API Console (http://127.0.0.1:8080)")
     print("=" * 70)
-    print("🔗 Factory I/O Integration Link:")
-    print("  Driver: Modbus TCP Client")
-    print("  Host: 127.0.0.1 | Port: 5020 | Modbus Unit ID: 1, 2, 3, or 4")
+    print("Factory I/O Integration Link:")
+    print("  Driver: Modbus TCP Client (Port 5020) OR OPC UA Client (Port 4840)")
+    print("  Host: 127.0.0.1 | Modbus Unit ID: 1, 2, 3, or 4")
     print("=" * 70)
 
     t1 = threading.Thread(target=run_modbus_server, daemon=True)
     t2 = threading.Thread(target=run_s7comm_server, daemon=True)
     t3 = threading.Thread(target=run_http_hmi_server, daemon=True)
+    t4 = threading.Thread(target=run_opcua_server, daemon=True)
 
     t1.start()
     t2.start()
     t3.start()
+    t4.start()
 
     time.sleep(0.5)
     print("\n[OK] Live industrial testbed active! Keep this window open.")

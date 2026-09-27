@@ -225,12 +225,13 @@ class AssetIdentificationAgent:
             sock.close()
             
             if "openplc" in resp.lower():
+                is_v4 = "v4" in resp.lower() or "v4." in resp.lower()
                 return {
                     "vendor": "OpenPLC Project",
-                    "model": "OpenPLC-V3",
-                    "firmware_version": "v3.0-stable",
-                    "device_type": "PLC",
-                    "banner": "OpenPLC-V3 Web HMI"
+                    "model": "OpenPLC-V4" if is_v4 else "OpenPLC-V3",
+                    "firmware_version": "v4.0-stable" if is_v4 else "v3.0-stable",
+                    "device_type": "Safety PLC" if "safety" in resp.lower() else "PLC",
+                    "banner": "OpenPLC-V4 Modern Web HMI & REST API" if is_v4 else "OpenPLC-V3 Web HMI"
                 }
             if "conpot" in resp.lower() or "honey" in resp.lower():
                 return {

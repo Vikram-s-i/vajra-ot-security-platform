@@ -94,27 +94,27 @@ CURATED_CVES = [
 def match_cves_for_asset(vendor: str, model: str, firmware_version: str) -> list:
     """
     Match CVEs based on vendor, model, and firmware version.
+    Queries both static curated CVEs and the CISA ICS-CERT threat intel feed manager.
     
     Returns:
-        List of matching CVE records
+        List of matching CVE records deduplicated by cve_id.
     """
     matches = []
+    seen_cves = set()
     
+    # 1. Match from base CURATED_CVES
     for cve in CURATED_CVES:
-        # Check vendor match
         vendor_match = any(
             v.lower() in vendor.lower() 
             for v in cve["affected_vendors"]
         )
         
-        # Check product match
         product_match = any(
             p.lower() in model.lower()
             for p in cve["affected_products"]
         )
         
         if vendor_match and product_match:
-            # Simple version check (would be more sophisticated in full platform)
             version_match = any(
                 v.lower() in firmware_version.lower()
                 for v in cve["affected_versions"]
@@ -122,5 +122,20 @@ def match_cves_for_asset(vendor: str, model: str, firmware_version: str) -> list
             
             if version_match or "all versions" in " ".join(cve["affected_versions"]).lower():
                 matches.append(cve)
+                seen_cves.add(cve["cve_id"])
+    
+    # 2. Match from CISA ICS-CERT threat intel feed
+    try:
+        from integrations.cve_feed import get_threat_feed
+        feed = get_threat_feed()
+        feed_matches = feed.match_advisories_for_asset(vendor, model, firmware_version)
+        for adv in feed_matches:
+            cve_id = adv.get("cve_id")
+            if cve_id and cve_id not in seen_cves:
+                matches.append(adv)
+                seen_cves.add(cve_id)
+    except Exception as e:
+        # Graceful fallback to curated matches if integration module unavailable
+        pass
     
     return matches

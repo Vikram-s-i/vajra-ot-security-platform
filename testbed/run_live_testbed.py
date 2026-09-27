@@ -20,6 +20,11 @@ import sys
 import logging
 from http.server import HTTPServer, BaseHTTPRequestHandler
 
+# Force UTF-8 stdout for Windows consoles
+if sys.stdout.encoding and sys.stdout.encoding.lower() != "utf-8":
+    import io
+    sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8", errors="replace")
+
 logging.basicConfig(
     level=logging.INFO,
     format='{"time": "%(asctime)s", "level": "%(levelname)s", "service": "%(name)s", "msg": "%(message)s"}'

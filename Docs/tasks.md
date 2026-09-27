@@ -35,12 +35,12 @@ every write/exploit-style action.
 | :--- | :--- | :---: | :---: | :---: | :--- |
 | **Phase 1** | Foundations & Passive Discovery | 12 | 8 | 4 | **Core Done** (DB persistence & CI pending) |
 | **Phase 2** | Identification & Protocol Layer | 9 | 7 | 2 | **Core Done** (Postgres schema & live API freeze pending) |
-| **Phase 3** | Vulnerability, Risk & Process Intel | 19 | 12 | 7 | **Core Done** (Formal CVSS/FAIR & CISA feed pending) |
-| **Phase 4** | Orchestration & Governance | 11 | 4 | 7 | **Partially Done** (LLM Router & Chat done; Vault/Audit pending) |
+| **Phase 3** | Vulnerability, Risk & Process Intel | 19 | 13 | 6 | **Core Done** (Formal CVSS/FAIR pending) |
+| **Phase 4** | Orchestration & Governance | 11 | 6 | 5 | **Active** (LLM Router, Chat, OT Policies & Metadata Done) |
 | **Phase 5** | Digital Twin, Compliance & Graph | 10 | 1 | 9 | **Planned** (Simulation lab UI done; Neo4j/Conpot pending) |
 | **Phase 6** | Dashboard, Reporting & Integrations | 22 | 4 | 18 | **Partially Done** (Dashboard & Rec Agent done; PDF/SIEM pending) |
 | **Phase 7** | Validation, Pilot & Hardening | 10 | 2 | 8 | **In Progress** (Demo tests pass; live 500-node pilot pending) |
-| **Total** | **End-to-End Enterprise Roadmap** | **93** | **38** | **55** | **~41% Complete (Demo/MVP Retired ~70% Risk)** |
+| **Total** | **End-to-End Enterprise Roadmap** | **93** | **41** | **52** | **~44% Complete (Demo/MVP Retired ~70% Risk)** |
 
 ---
 
@@ -55,8 +55,8 @@ The team consists of 4 distinct engineering owners with explicit parallel tracks
 
 - **Person B — OT/Protocol & Process Intelligence Specialist**
   - **Core Ownership**: Lab testbed, Discovery Agent, Asset Identification Agent, Protocol Detection Agent, Process Intelligence Agent, Vulnerability Assessment Agent, Digital Twin / Deception Agent, offline/field mode.
-  - **Implemented**: Testbed setup documentation (`testbed/lab_setup.md`, `testbed/reset.sh`), testbed auto-detection (`agents/testbed_detector.py`), Discovery Agent (`agents/discovery_agent.py`), Asset Identification Agent (`agents/asset_identification_agent.py`), Protocol Detection Agent (`agents/protocol_detection_agent.py`), Process Intelligence Agent (`agents/process_intelligence_agent.py`), Vulnerability Agent (`agents/vulnerability_agent.py`, `agents/curated_cve_list.py`), Recommendation Agent (`agents/recommendation_agent.py`).
-  - **Remaining**: Live multi-device testbed validation (OpenPLC/Conpot), live CISA ICS-CERT / NVD feed ingestion, Digital Twin sandbox (`agents/digital_twin_agent.py`), offline technician sync package.
+  - **Implemented**: Testbed setup documentation (`testbed/lab_setup.md`, `testbed/reset.sh`), testbed auto-detection (`agents/testbed_detector.py`), Discovery Agent (`agents/discovery_agent.py`), Asset Identification Agent (`agents/asset_identification_agent.py`), Protocol Detection Agent (`agents/protocol_detection_agent.py`), Process Intelligence Agent (`agents/process_intelligence_agent.py`), Vulnerability Agent (`agents/vulnerability_agent.py`, `agents/curated_cve_list.py`), CISA ICS-CERT threat intel feed (`integrations/cve_feed.py`, `data/cisa_ics_cache.json`), OT approval policies (`governance/ot_policies.yaml`), Action metadata decorators (`governance/action_metadata.py`), Recommendation Agent (`agents/recommendation_agent.py`).
+  - **Remaining**: Live multi-device testbed validation (OpenPLC/Conpot), Digital Twin sandbox (`agents/digital_twin_agent.py`), 100-device accuracy benchmark, offline technician sync package.
 
 - **Person C — Data, Risk & Compliance Engineer**
   - **Core Ownership**: Database schemas (PostgreSQL / TimescaleDB / Neo4j), Risk & Compliance Agent, CVSS v3.1 / MITRE ATT&CK / IEC 62443 / NIST SP 800-82 mapping, Neo4j attack-path graph, Monitoring & Anomaly Agent (data/telemetry side), OT Security Score, compliance evidence packaging.
@@ -230,10 +230,11 @@ The team consists of 4 distinct engineering owners with explicit parallel tracks
   - Validated in `tests/test_demo_agents.py::test_vulnerability_assessment`
   - _Person B_ — **Implemented: [`tests/test_demo_agents.py`](file:///c:/Coding/Vajra-OT/tests/test_demo_agents.py)**
 
-- [x] 26. Build curated CVE & threat intelligence list `[PARALLEL]`
-  - `agents/curated_cve_list.py`: curated CVE database for ICS devices (e.g., CVE-2021-31664 for OpenPLC, CVE-2020-15782 for Siemens S7)
-  - *(Remaining for Prod: Live automated feed ingestion from CISA ICS-CERT and NVD)*
-  - _Person B_ — **Implemented (Curated list): [`agents/curated_cve_list.py`](file:///c:/Coding/Vajra-OT/agents/curated_cve_list.py)**
+- [x] 26. Build CVE / threat-intel feed integration `[PARALLEL]`
+  - `integrations/cve_feed.py`: CISA ICS-CERT advisories + NVD threat feed manager with local cache (`data/cisa_ics_cache.json`) for air-gapped operation
+  - Automatic filtering to on-site vendors (Siemens, Schneider, OpenPLC, Rockwell, Moxa) and deduplication by CVE ID
+  - Seamless integration with `agents/curated_cve_list.py` and `agents/vulnerability_agent.py`
+  - _Person B_ — **Implemented: [`integrations/cve_feed.py`](file:///c:/Coding/Vajra-OT/integrations/cve_feed.py), [`tests/test_cve_feed.py`](file:///c:/Coding/Vajra-OT/tests/test_cve_feed.py)**
 
 - [x] 27. Design Process Intelligence data model `[PARALLEL]`
   - Defined enums: `ProcessRole` (`Safety_PLC`, `Conveyor_PLC`, `Boiler_PLC`, `Packaging_HMI`, `Engineering_Workstation`, `SCADA_Server`, `RTU`, `Unknown`)
@@ -350,14 +351,16 @@ The team consists of 4 distinct engineering owners with explicit parallel tracks
   - Real-time status messages pushed over WebSocket
   - _Person A_ — **Implemented: [`backend/main.py`](file:///c:/Coding/Vajra-OT/backend/main.py)**
 
-- [ ] 46. Refine agents per Governance integration feedback `[DEPENDS ON TASK 42]`
-  - Decorate all agent tool calls with action metadata (`is_active`, `safety_impact`, `target_purdue_level`) for policy engine evaluation
-  - _Person B_ — **Remaining for Enterprise Governance**
+- [x] 46. Refine agents per Governance integration feedback `[DEPENDS ON TASK 42]`
+  - Decorate agent tool calls with action metadata (`action_id`, `action_type`, `safety_impact`, `target_purdue_level`, `requires_human_approval`)
+  - Enables policy engine to inspect and audit tool calls prior to network transmission
+  - _Person B_ — **Implemented: [`governance/action_metadata.py`](file:///c:/Coding/Vajra-OT/governance/action_metadata.py), [`agents/discovery_agent.py`](file:///c:/Coding/Vajra-OT/agents/discovery_agent.py), [`agents/vulnerability_agent.py`](file:///c:/Coding/Vajra-OT/agents/vulnerability_agent.py)**
 
-- [ ] 47. Define OT-specific approval policies `[PARALLEL]`
+- [x] 47. Define OT-specific approval policies `[PARALLEL]`
   - `governance/ot_policies.yaml`: declarative policies per device type and Purdue zone
-  - Rule: Level 1 Safety PLCs cannot receive active TCP connections during operational hours
-  - _Person B_ — **Remaining for Enterprise Governance**
+  - Enforces Level 0 field blocks, Safety PLC overrides, and Level 1 write restrictions outside digital twin
+  - Validated via policy evaluator engine
+  - _Person B_ — **Implemented: [`governance/ot_policies.yaml`](file:///c:/Coding/Vajra-OT/governance/ot_policies.yaml), [`tests/test_governance_policies.py`](file:///c:/Coding/Vajra-OT/tests/test_governance_policies.py)**
 
 - [ ] 48. Wire Risk & Compliance events into audit trail `[PARALLEL]`
   - Structured audit schema recording risk recalculations and compliance delta events

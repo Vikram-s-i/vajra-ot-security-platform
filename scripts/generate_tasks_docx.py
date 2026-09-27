@@ -182,12 +182,12 @@ def build_document(output_path: str):
     phases_data = [
         ("Phase 1: Foundations & Passive Discovery", "12", "8", "4", "67%", "Core Built"),
         ("Phase 2: Identification & Protocols", "9", "7", "2", "78%", "Core Built"),
-        ("Phase 3: Vulnerability & Process Intel", "19", "12", "7", "63%", "Core Built"),
-        ("Phase 4: Orchestration & Governance", "11", "4", "7", "36%", "Partial (LLM Done)"),
+        ("Phase 3: Vulnerability & Process Intel", "19", "13", "6", "68%", "Threat Feed Added"),
+        ("Phase 4: Orchestration & Governance", "11", "6", "5", "55%", "Active (Policies Done)"),
         ("Phase 5: Digital Twin, Graph & Compliance", "10", "1", "9", "10%", "Planned"),
         ("Phase 6: Dashboard, Reporting & SIEM", "22", "4", "18", "18%", "Partial (UI Done)"),
         ("Phase 7: Validation, Pilot & Hardening", "10", "2", "8", "20%", "Testing In Progress"),
-        ("Total Enterprise Platform", "93", "38", "55", "41%", "Active Pipeline")
+        ("Total Enterprise Platform", "93", "41", "52", "44%", "Active Pipeline")
     ]
     
     for idx, row_data in enumerate(phases_data):

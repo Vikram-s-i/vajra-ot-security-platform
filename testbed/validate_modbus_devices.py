@@ -1,3 +1,10 @@
+import sys
+import io
+
+# Force UTF-8 stdout for Windows consoles
+if sys.stdout.encoding and sys.stdout.encoding.lower() != "utf-8":
+    sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8", errors="replace")
+
 from pymodbus.client import ModbusTcpClient
 from datetime import datetime
 

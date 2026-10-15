@@ -739,9 +739,12 @@ Current Live Session State:
         }
         await asyncio.sleep(0.7)
 
-        assets_map = {
-            a["id"]: a for a in self.session_data["process_enriched_assets"]
-        }
+        assets_map = {}
+        for a in self.session_data["process_enriched_assets"]:
+            if "id" in a:
+                assets_map[a["id"]] = a
+            if "tag_id" in a:
+                assets_map[a["tag_id"]] = a
         recommendations = self.recommendation_agent.generate_recommendations(
             self.session_data["prioritized_findings"], assets_map
         )

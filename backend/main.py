@@ -66,9 +66,16 @@ def health():
 @app.get("/ready", tags=["ops"])
 def ready():
     """Readiness probe — returns 200 when all dependencies are available."""
+    from agents.testbed_detector import TestbedDetector
+    avail, details = TestbedDetector.check_testbed_availability()
+    testbed_status = "live" if avail else "mocked"
     return {
         "status": "ready",
-        "services": {"agents": "loaded", "testbed": "mocked"},
+        "services": {
+            "agents": "loaded",
+            "testbed": testbed_status,
+            "open_services": len(details.get("open_ports", []))
+        },
         "timestamp": _utcnow(),
     }
 

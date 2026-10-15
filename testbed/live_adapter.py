@@ -9,6 +9,7 @@ for the 5-asset Docker OT testbed (and future physical PLC deployments).
 import os
 import sys
 import yaml
+import json
 import socket
 import ssl
 import logging
@@ -216,12 +217,12 @@ class LiveTestbedAdapter:
         timeout: float = 2.0
     ) -> Dict[str, Any]:
         """
-        Safely probes an HTTP/HTTPS endpoint for banners.
+        Safely probes an HTTP/HTTPS endpoint for banners and native API status.
         Handles self-signed certificates safely in lab environments without
         altering global SSL settings.
         """
         scheme = "https" if is_https else "http"
-        url = f"{scheme}://{host}:{port}/"
+        base_url = f"{scheme}://{host}:{port}"
         
         ctx = None
         if is_https:
@@ -231,41 +232,37 @@ class LiveTestbedAdapter:
             else:
                 ctx = ssl.create_default_context()
 
+        # Step 1: Probe base URL or API version for OpenPLC
+        url = f"{base_url}/"
         req = urllib.request.Request(
             url,
             headers={"User-Agent": "Vajra-OT-Scanner/0.1"}
         )
 
+        detected_software = "Generic HMI"
+        server_hdr = "Unknown"
+        status_code = None
+        details = ""
+
         try:
             with urllib.request.urlopen(req, timeout=timeout, context=ctx) as resp:
                 headers = dict(resp.headers)
                 server_hdr = headers.get("Server", "Unknown")
+                status_code = resp.status
                 body_sample = resp.read(2048).decode("utf-8", errors="ignore")
 
                 is_openplc = "openplc" in body_sample.lower() or "openplc" in server_hdr.lower()
                 is_conpot = "conpot" in body_sample.lower() or "siemens" in body_sample.lower()
-
-                return {
-                    "protocol": "HTTPS" if is_https else "HTTP",
-                    "port": port,
-                    "status": "ONLINE",
-                    "status_code": resp.status,
-                    "server_header": server_hdr,
-                    "detected_software": "OpenPLC" if is_openplc else ("Conpot" if is_conpot else "Generic HMI"),
-                    "details": f"HTTP {resp.status} - Server: {server_hdr}"
-                }
+                if is_openplc:
+                    detected_software = "OpenPLC"
+                elif is_conpot:
+                    detected_software = "Conpot"
+                details = f"HTTP {status_code} - Server: {server_hdr}"
         except urllib.error.HTTPError as e:
-            # An HTTP response (e.g. 401 Unauthorized or 403) still proves the service is ONLINE
             headers = dict(e.headers)
             server_hdr = headers.get("Server", "Unknown")
-            return {
-                "protocol": "HTTPS" if is_https else "HTTP",
-                "port": port,
-                "status": "ONLINE",
-                "status_code": e.code,
-                "server_header": server_hdr,
-                "details": f"HTTP {e.code} ({e.reason}) - Server: {server_hdr}"
-            }
+            status_code = e.code
+            details = f"HTTP {e.code} ({e.reason}) - Server: {server_hdr}"
         except urllib.error.URLError as e:
             return {
                 "protocol": "HTTPS" if is_https else "HTTP",
@@ -279,6 +276,153 @@ class LiveTestbedAdapter:
                 "port": port,
                 "status": "OFFLINE",
                 "details": f"Request failed: {str(e)}"
+            }
+
+        # Step 2: If port is HTTPS or server header indicates Werkzeug/Python, probe OpenPLC unauthenticated /api/version
+        openplc_version = None
+        if is_https or port in (8443, 8444, 8445, 8446) or "werkzeug" in server_hdr.lower():
+            try:
+                ver_req = urllib.request.Request(f"{base_url}/api/version", headers={"User-Agent": "Vajra-OT-Scanner/0.1"})
+                with urllib.request.urlopen(ver_req, timeout=timeout, context=ctx) as ver_resp:
+                    if ver_resp.status == 200:
+                        ver_data = json.loads(ver_resp.read().decode("utf-8"))
+                        openplc_version = ver_data.get("version")
+                        detected_software = "OpenPLC"
+                        details = f"OpenPLC Runtime {openplc_version} confirmed via REST API (/api/version)"
+            except Exception:
+                pass
+
+        # Step 3: Check authenticated status if credentials provided via environment (Task 3)
+        rest_auth_status = "NOT_CONFIGURED"
+        runtime_state = None
+        openplc_pw = os.getenv("OPENPLC_PASSWORD")
+        if detected_software == "OpenPLC" and openplc_pw:
+            openplc_user = os.getenv("OPENPLC_USERNAME", "admin")
+            auth_result = self.probe_openplc_rest_status(host, port, openplc_user, openplc_pw, timeout=timeout)
+            rest_auth_status = auth_result.get("auth_status", "UNKNOWN")
+            runtime_state = auth_result.get("runtime_state")
+            if auth_result.get("status") == "ONLINE" and rest_auth_status == "AUTHENTICATED":
+                details += f" | Authenticated: State {runtime_state}"
+            elif rest_auth_status == "AUTH_FAILED":
+                details += " | Authentication failed (invalid credentials)"
+
+        result = {
+            "protocol": "HTTPS" if is_https else "HTTP",
+            "port": port,
+            "status": "ONLINE",
+            "status_code": status_code,
+            "server_header": server_hdr,
+            "detected_software": detected_software,
+            "details": details
+        }
+        if openplc_version:
+            result["openplc_version"] = openplc_version
+        if rest_auth_status != "NOT_CONFIGURED":
+            result["rest_auth_status"] = rest_auth_status
+        if runtime_state:
+            result["runtime_state"] = runtime_state
+
+        return result
+
+    def probe_openplc_rest_status(
+        self,
+        host: str,
+        port: int,
+        username: Optional[str] = None,
+        password: Optional[str] = None,
+        timeout: float = 2.0
+    ) -> Dict[str, Any]:
+        """
+        Tests authenticated REST status access on OpenPLC v4 management endpoint.
+        Distinguishes connection failures, authentication failures, and operational states.
+        Secrets (passwords and JWTs) are strictly protected and never logged or stored.
+        """
+        username = username or os.getenv("OPENPLC_USERNAME", "admin")
+        password = password or os.getenv("OPENPLC_PASSWORD")
+
+        if not password:
+            return {
+                "status": "ONLINE",
+                "auth_status": "CREDENTIALS_NOT_CONFIGURED",
+                "details": "No credentials supplied via environment (OPENPLC_PASSWORD)"
+            }
+
+        ctx = ssl._create_unverified_context() if self.settings.get("allow_self_signed_certs", True) else ssl.create_default_context()
+        login_url = f"https://{host}:{port}/api/login"
+        login_body = json.dumps({"username": username, "password": password}).encode("utf-8")
+        login_req = urllib.request.Request(
+            login_url,
+            data=login_body,
+            headers={"Content-Type": "application/json", "User-Agent": "Vajra-OT-Scanner/0.1"},
+            method="POST"
+        )
+
+        try:
+            with urllib.request.urlopen(login_req, timeout=timeout, context=ctx) as login_resp:
+                if login_resp.status != 200:
+                    return {
+                        "status": "ONLINE",
+                        "auth_status": "AUTH_FAILED",
+                        "details": f"Login returned HTTP {login_resp.status}"
+                    }
+                resp_json = json.loads(login_resp.read().decode("utf-8"))
+                token = resp_json.get("access_token")
+                if not token:
+                    return {
+                        "status": "ONLINE",
+                        "auth_status": "AUTH_FAILED",
+                        "details": "Login succeeded but token missing"
+                    }
+
+            # Query runtime status using Bearer token
+            status_url = f"https://{host}:{port}/api/status"
+            status_req = urllib.request.Request(
+                status_url,
+                headers={
+                    "Authorization": f"Bearer {token}",
+                    "User-Agent": "Vajra-OT-Scanner/0.1"
+                }
+            )
+            with urllib.request.urlopen(status_req, timeout=timeout, context=ctx) as status_resp:
+                if status_resp.status == 200:
+                    status_data = json.loads(status_resp.read().decode("utf-8"))
+                    plc_status = status_data.get("status", "UNKNOWN")
+                    switch_pos = status_data.get("switchPosition", "unknown")
+                    return {
+                        "status": "ONLINE",
+                        "auth_status": "AUTHENTICATED",
+                        "runtime_state": plc_status,
+                        "switch_position": switch_pos,
+                        "details": f"Authenticated: Status {plc_status}, Switch {switch_pos}"
+                    }
+                return {
+                    "status": "ONLINE",
+                    "auth_status": "AUTHENTICATED",
+                    "details": f"Status query returned HTTP {status_resp.status}"
+                }
+        except urllib.error.HTTPError as e:
+            if e.code == 401:
+                return {
+                    "status": "ONLINE",
+                    "auth_status": "AUTH_FAILED",
+                    "details": "Authentication failed (401 Unauthorized)"
+                }
+            return {
+                "status": "ONLINE",
+                "auth_status": "HTTP_ERROR",
+                "details": f"HTTP error {e.code}: {e.reason}"
+            }
+        except (urllib.error.URLError, socket.error) as e:
+            return {
+                "status": "OFFLINE",
+                "auth_status": "UNREACHABLE",
+                "details": f"Connection failed: {str(e)}"
+            }
+        except Exception as e:
+            return {
+                "status": "OFFLINE",
+                "auth_status": "ERROR",
+                "details": f"Probe error: {str(e)}"
             }
 
     def probe_s7comm_endpoint(self, host: str, port: int = 10205, timeout: float = 2.0) -> Dict[str, Any]:
@@ -401,7 +545,9 @@ class LiveTestbedAdapter:
                 "tag_id": asset_id,
                 "hostname": f"{asset_id} ({name})",
                 "ip": endpoints[0].get("host", "127.0.0.1") if endpoints else "127.0.0.1",
-                "mac": f"02:00:00:00:00:{idx:02x}",  # Stable virtual MAC for lab assets
+                "mac": f"02:00:00:00:00:{idx:02x}",  # Locally administered synthetic MAC for testbed de-aliasing
+                "mac_type": "synthetic_lab",
+                "is_synthetic_mac": True,
                 "ports": open_ports,
                 "protocols": clean_protocols,
                 "discovery_method": "configured_live_testbed",

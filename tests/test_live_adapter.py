@@ -234,3 +234,65 @@ class TestReadOnlyTelemetry:
         adapter = LiveTestbedAdapter()
         res = adapter.collect_read_only_telemetry("UNKNOWN-99")
         assert "error" in res
+
+
+class TestSyntheticMACAndRESTAuth:
+    """Tests for explicit synthetic MAC labeling and OpenPLC REST authentication."""
+
+    def test_synthetic_mac_explicitly_labeled(self):
+        """Task 2: Synthetic MACs must never be represented as observed network facts."""
+        adapter = LiveTestbedAdapter()
+        discovered = adapter.get_discovered_assets(active_probe=False)
+        for asset in discovered:
+            assert asset.get("is_synthetic_mac") is True
+            assert asset.get("mac_type") == "synthetic_lab"
+            assert asset.get("mac", "").startswith("02:")  # IEEE locally administered bit
+
+    def test_probe_openplc_rest_status_no_credentials(self):
+        """Task 3: Missing credentials handled safely without network errors."""
+        adapter = LiveTestbedAdapter()
+        with patch.dict(os.environ, {}, clear=True):
+            res = adapter.probe_openplc_rest_status("127.0.0.1", 8443, password=None)
+            assert res["status"] == "ONLINE"
+            assert res["auth_status"] == "CREDENTIALS_NOT_CONFIGURED"
+
+    @patch("testbed.live_adapter.urllib.request.urlopen")
+    def test_probe_openplc_rest_status_authenticated(self, mock_urlopen):
+        """Task 3: Successful JWT auth and status returns RUNNING."""
+        mock_login_resp = MagicMock()
+        mock_login_resp.status = 200
+        mock_login_resp.read.return_value = b'{"access_token": "mock.jwt.token"}'
+        mock_login_resp.__enter__.return_value = mock_login_resp
+
+        mock_status_resp = MagicMock()
+        mock_status_resp.status = 200
+        mock_status_resp.read.return_value = b'{"status": "STATUS:RUNNING", "switchPosition": "run"}'
+        mock_status_resp.__enter__.return_value = mock_status_resp
+
+        mock_urlopen.side_effect = [mock_login_resp, mock_status_resp]
+
+        adapter = LiveTestbedAdapter()
+        res = adapter.probe_openplc_rest_status("127.0.0.1", 8443, username="admin", password="testpassword")
+
+        assert res["status"] == "ONLINE"
+        assert res["auth_status"] == "AUTHENTICATED"
+        assert res["runtime_state"] == "STATUS:RUNNING"
+        assert res["switch_position"] == "run"
+        # Secrets must NOT be returned in response dict
+        assert "password" not in str(res).lower()
+        assert "mock.jwt.token" not in str(res)
+
+    @patch("testbed.live_adapter.urllib.request.urlopen")
+    def test_probe_openplc_rest_status_auth_failure(self, mock_urlopen):
+        """Task 3: Distinguish authentication failure (401) from connection failure."""
+        import urllib.error
+        mock_err = urllib.error.HTTPError("url", 401, "Unauthorized", {}, None)
+        mock_urlopen.side_effect = mock_err
+
+        adapter = LiveTestbedAdapter()
+        res = adapter.probe_openplc_rest_status("127.0.0.1", 8443, username="admin", password="wrongpassword")
+
+        assert res["status"] == "ONLINE"
+        assert res["auth_status"] == "AUTH_FAILED"
+        assert "401" in res["details"] or "Unauthorized" in res["details"]
+

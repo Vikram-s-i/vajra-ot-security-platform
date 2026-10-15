@@ -57,11 +57,14 @@ class SeverityTagger:
         Returns:
             Findings with final severity tags
         """
-        # Build asset criticality lookup
-        asset_criticality_map = {
-            asset["id"]: asset.get("criticality", "Medium")
-            for asset in assets_with_criticality
-        }
+        # Build asset criticality lookup (supports both internal id and tag_id)
+        asset_criticality_map = {}
+        for asset in assets_with_criticality:
+            crit = asset.get("criticality", "Medium")
+            if "id" in asset:
+                asset_criticality_map[asset["id"]] = crit
+            if "tag_id" in asset:
+                asset_criticality_map[asset["tag_id"]] = crit
         
         tagged_findings = []
         

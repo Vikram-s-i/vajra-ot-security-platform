@@ -16,14 +16,27 @@ class TestbedDetector:
     Used by all agents to gracefully fall back to mocked data.
     """
     
-    # Expected testbed ports (from lab_setup.md)
+    # Expected testbed ports (supports 5-asset Docker testbed and legacy emulation)
     TESTBED_PORTS = {
-        502: "Modbus TCP (real PLC)",
-        5020: "Modbus TCP (Conpot honeypot)",
+        502: "Modbus TCP (PLC-01 Conveyor)",
+        5022: "Modbus TCP (PLC-02 Packaging)",
+        5023: "Modbus TCP (PLC-03 Assembly)",
+        5024: "Modbus TCP (PLC-04 Safety)",
+        5025: "Modbus TCP (PLC-05 Conpot)",
+        5020: "Modbus TCP (Legacy Emulated)",
         102: "Siemens S7Comm",
-        1020: "Siemens S7Comm (Conpot)",
-        8080: "HTTP HMI (Conpot)",
-        4840: "OPC UA"
+        1020: "Siemens S7Comm (Legacy Emulated)",
+        10205: "Siemens S7Comm (PLC-05 Conpot)",
+        8080: "HTTP HMI (Legacy Emulated)",
+        8085: "HTTP HMI (PLC-05 Conpot)",
+        8443: "OpenPLC HTTPS HMI (PLC-01)",
+        8444: "OpenPLC HTTPS HMI (PLC-02)",
+        8445: "OpenPLC HTTPS HMI (PLC-03)",
+        8446: "OpenPLC HTTPS HMI (PLC-04 Safety)",
+        4840: "OPC UA (PLC-01)",
+        4842: "OPC UA (PLC-02)",
+        4843: "OPC UA (PLC-03)",
+        4844: "OPC UA (PLC-04 Safety)"
     }
     
     @staticmethod

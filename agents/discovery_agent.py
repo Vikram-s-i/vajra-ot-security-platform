@@ -14,16 +14,29 @@ class DiscoveryAgent:
         """
         self.target_subnet = target_subnet
         self.safety_profile = safety_profile
-        # Standard OT ports to probe
+        # Standard and testbed OT ports to probe
         self.ot_ports = {
             502: "Modbus TCP",
             5020: "Modbus TCP (Vajra Emulated)",
+            5022: "Modbus TCP (PLC-02)",
+            5023: "Modbus TCP (PLC-03)",
+            5024: "Modbus TCP (PLC-04)",
+            5025: "Modbus TCP (PLC-05)",
             102: "Siemens S7Comm",
             1020: "Siemens S7Comm (Vajra Emulated)",
+            10205: "Siemens S7Comm (Conpot)",
             8080: "HTTP HMI (Vajra Emulated)",
+            8085: "HTTP HMI (Conpot)",
             80: "HTTP Web Server",
             443: "HTTPS Web Server",
+            8443: "HTTPS Web Server (PLC-01)",
+            8444: "HTTPS Web Server (PLC-02)",
+            8445: "HTTPS Web Server (PLC-03)",
+            8446: "HTTPS Web Server (PLC-04)",
             4840: "OPC UA",
+            4842: "OPC UA (PLC-02)",
+            4843: "OPC UA (PLC-03)",
+            4844: "OPC UA (PLC-04)",
         }
 
     def get_action_metadata(self, action_name: str = "active_discovery", target_ip: str = "127.0.0.1", target_role: str = "Unknown", purdue_level: str = "Level1_Control"):
@@ -192,6 +205,24 @@ class DiscoveryAgent:
         # If active scanning is authorized, run port probes on discovered hosts
         if authorized:
             print("[Discovery Agent] Active scanning authorized. Beginning port sweeps...")
+
+            # If target is localhost/testbed and testbed is active, use LiveTestbedAdapter
+            # to preserve separate asset identities for the 5 Docker containers
+            if self.target_subnet in ("127.0.0.1", "localhost"):
+                try:
+                    from agents.testbed_detector import TestbedDetector
+                    from testbed.live_adapter import LiveTestbedAdapter
+                    avail, _ = TestbedDetector.check_testbed_availability(self.target_subnet)
+                    if avail:
+                        adapter = LiveTestbedAdapter()
+                        if adapter.get_configured_assets():
+                            print("[Discovery Agent] Real testbed detected. Returning 5 distinct configured assets.")
+                            live_assets = adapter.get_discovered_assets(active_probe=True)
+                            if live_assets:
+                                return live_assets
+                except Exception as e:
+                    print(f"[Discovery Agent] Live testbed adapter notice: {e}")
+
             active_results = []
             # We specifically ensure 127.0.0.1 is checked for our local testbed simulator
             targets = set([host["ip"] for host in passive_hosts])

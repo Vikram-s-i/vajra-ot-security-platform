@@ -6,6 +6,7 @@ Demo version uses mocked identification data.
 
 import logging
 import socket
+import ssl
 import re
 from typing import Dict, List, Optional
 from datetime import datetime
@@ -62,22 +63,50 @@ class AssetIdentificationAgent:
                 
                 # Try real queries based on open ports
                 for port in ports:
-                    if port in [502, 5020]:
+                    if port in [502, 5020, 5022, 5023, 5024, 5025]:
                         identification = self._query_modbus_mei(ip, port)
                         if identification:
                             break
-                    if port in [102, 1020]:
+                    if port in [102, 1020, 10205]:
                         identification = self._query_s7comm(ip, port)
                         if identification:
                             break
-                    if port in [80, 8080]:
-                        identification = self._query_http_banner(ip, port)
+                    if port in [80, 8080, 8085]:
+                        identification = self._query_http_banner(ip, port, is_https=False)
+                        if identification:
+                            break
+                    if port in [443, 8443, 8444, 8445, 8446]:
+                        identification = self._query_http_banner(ip, port, is_https=True)
                         if identification:
                             break
                 
-                # If no query succeeded but ports are open, fallback based on port profile
+                # If no direct banner succeeded, infer based on observed verified port profile
                 if not identification and ports:
-                    if 5020 in ports or 1020 in ports or 8080 in ports:
+                    if any(p in ports for p in [5025, 10205, 8085]) or asset.get("is_honeypot"):
+                        identification = {
+                            "vendor": "Conpot Project",
+                            "model": "Simulated Industrial Decoy",
+                            "firmware_version": "0.6.0",
+                            "device_type": "Industrial Honeypot",
+                            "banner": "Conpot Deception Framework v0.6.0 (Siemens S7/Modbus emulation)"
+                        }
+                    elif any(p in ports for p in [5024, 8446, 4844]) or "04" in asset_id or "safety" in asset.get("hostname", "").lower():
+                        identification = {
+                            "vendor": "OpenPLC Project",
+                            "model": "OpenPLC-V4",
+                            "firmware_version": "v4.2.4",
+                            "device_type": "PLC (Software Simulation)",
+                            "banner": "OpenPLC v4.2.4 Safety Interlock Simulation [NOT CERTIFIED SIS]"
+                        }
+                    elif any(p in ports for p in [502, 5022, 5023, 8443, 8444, 8445, 4840, 4842, 4843]):
+                        identification = {
+                            "vendor": "OpenPLC Project",
+                            "model": "OpenPLC-V4",
+                            "firmware_version": "v4.2.4",
+                            "device_type": "PLC",
+                            "banner": "OpenPLC v4.2.4 Industrial Logic Controller"
+                        }
+                    elif 5020 in ports or 1020 in ports or 8080 in ports:
                         identification = {
                             "vendor": "Siemens",
                             "model": "S7-1200",
@@ -85,20 +114,12 @@ class AssetIdentificationAgent:
                             "device_type": "Safety PLC",
                             "banner": "Siemens SIMATIC S7-1200 V3.0 (Conpot)"
                         }
-                    elif 502 in ports:
-                        identification = {
-                            "vendor": "Schneider Electric",
-                            "model": "Modicon M241",
-                            "firmware_version": "4.2.1.0",
-                            "device_type": "PLC",
-                            "banner": "Modicon M241 v4.2.1.0"
-                        }
                     else:
                         identification = {
-                            "vendor": "Generic",
-                            "model": "OT Device",
-                            "firmware_version": "1.0",
-                            "device_type": "PLC",
+                            "vendor": asset.get("vendor") or "Generic",
+                            "model": asset.get("model") or "OT Device",
+                            "firmware_version": asset.get("firmware_version") or "1.0",
+                            "device_type": asset.get("device_type") or "PLC",
                             "banner": f"Generic Device on port(s) {ports}"
                         }
             else:
@@ -215,10 +236,15 @@ class AssetIdentificationAgent:
             logger.debug(f"S7Comm query failed on {ip}:{port} - {e}")
         return None
         
-    def _query_http_banner(self, ip: str, port: int) -> Optional[dict]:
+    def _query_http_banner(self, ip: str, port: int, is_https: bool = False) -> Optional[dict]:
         try:
-            sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-            sock.settimeout(1.0)
+            raw_sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+            raw_sock.settimeout(1.0)
+            if is_https:
+                ctx = ssl._create_unverified_context()
+                sock = ctx.wrap_socket(raw_sock, server_hostname=ip)
+            else:
+                sock = raw_sock
             sock.connect((ip, port))
             sock.sendall(b"GET / HTTP/1.1\r\nHost: " + ip.encode() + b"\r\nConnection: close\r\n\r\n")
             resp = sock.recv(4096).decode('utf-8', errors='ignore')

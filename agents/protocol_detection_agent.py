@@ -23,16 +23,31 @@ class ProtocolDetectionAgent:
     PROTOCOL_PORTS = {
         502: "Modbus/TCP",
         5020: "Modbus/TCP",
+        5022: "Modbus/TCP",
+        5023: "Modbus/TCP",
+        5024: "Modbus/TCP",
+        5025: "Modbus/TCP",
         4840: "OPC UA",
+        4842: "OPC UA",
+        4843: "OPC UA",
+        4844: "OPC UA",
         102: "S7Comm (ISO-TSAP)",
         1020: "S7Comm (ISO-TSAP)",
+        10205: "S7Comm (ISO-TSAP)",
         2222: "EtherNet/IP",
         47808: "BACnet",
         20000: "DNP3",
         1883: "MQTT",
         8883: "MQTT over TLS",
         80: "HTTP Web Server",
-        8080: "HTTP HMI"
+        8080: "HTTP HMI",
+        8085: "HTTP HMI",
+        8443: "HTTPS Web Server",
+        8444: "HTTPS Web Server",
+        8445: "HTTPS Web Server",
+        8446: "HTTPS Web Server",
+        161: "SNMP",
+        16105: "SNMP"
     }
     
     def __init__(self):

@@ -43,12 +43,14 @@ const NAV_ITEMS: { id: string; label: string; icon: React.ElementType; page: Pag
 ];
 
 const TARGET_ENV = {
-  name: "ICS Test Environment",
+  name: "Live OT Testbed (5 Assets)",
   fields: [
-    { key: "Scope",      value: "127.0.0.1" },
-    { key: "Modbus TCP", value: "5020"      },
-    { key: "S7Comm",     value: "1020"      },
-    { key: "HMI HTTP",   value: "8080"      },
+    { key: "Network",    value: "127.0.0.1 (vajra-ot)" },
+    { key: "PLC-01",     value: "502 / 8443 (Conveyor)" },
+    { key: "PLC-02",     value: "5022 / 8444 (Packaging)" },
+    { key: "PLC-03",     value: "5023 / 8445 (Assembly)" },
+    { key: "PLC-04",     value: "5024 / 8446 (Safety Sim)" },
+    { key: "PLC-05",     value: "5025 / 10205 (Conpot)" },
   ],
 };
 

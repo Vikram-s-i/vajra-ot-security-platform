@@ -1,0 +1,293 @@
+# Vajra-OT Testbed Inventory Configuration
+# Defines asset identity separately from network endpoints.
+# Supports Docker loopback testbed (multiple ports on 127.0.0.1)
+# and future physical testbed (individual IP addresses on standard ports).
+
+schema_version: "1.0"
+environment: "docker_testbed"  # Options: "docker_testbed", "physical"
+
+# Global scan and probe settings
+settings:
+  connect_timeout_sec: 1.0
+  read_timeout_sec: 2.0
+  allow_self_signed_certs: true  # Permitted only in isolated lab environments
+  max_concurrency: 5
+  strict_safety_mode: true
+
+# Read-only telemetry settings (separate milestone)
+# Telemetry is strictly disabled by default until explicitly enabled
+telemetry:
+  enabled: false
+  poll_interval_sec: 5
+  max_coils_per_read: 16
+  max_registers_per_read: 16
+
+# Configured OT Assets
+assets:
+  - id: "PLC-01"
+    name: "Conveyor Controller"
+    device_type: "PLC"
+    role: "Conveyor_PLC"
+    criticality: "High"
+    environment: "docker_testbed"
+    description: "OpenPLC v4 conveyor and material transport control logic"
+    expected_vendor: "OpenPLC Project"
+    expected_product: "OpenPLC-V4"
+    expected_version: "v4.2.4"
+    endpoints:
+      - protocol: "modbus_tcp"
+        host: "127.0.0.1"
+        port: 502
+        transport: "tcp"
+        options:
+          unit_id: 1
+          timeout_sec: 2.0
+      - protocol: "https"
+        host: "127.0.0.1"
+        port: 8443
+        transport: "tcp"
+        options:
+          allow_self_signed: true
+          timeout_sec: 2.0
+      - protocol: "opcua"
+        host: "127.0.0.1"
+        port: 4840
+        transport: "tcp"
+        options:
+          endpoint_url: "opc.tcp://127.0.0.1:4840"
+          timeout_sec: 2.0
+    telemetry_tags:
+      coils:
+        - name: "Conveyor_Outputs"
+          address: 0
+          count: 5
+
+  - id: "PLC-02"
+    name: "Packaging Controller"
+    device_type: "PLC"
+    role: "Packaging_PLC"
+    criticality: "Medium"
+    environment: "docker_testbed"
+    description: "OpenPLC v4 packaging line and heat sealer logic"
+    expected_vendor: "OpenPLC Project"
+    expected_product: "OpenPLC-V4"
+    expected_version: "v4.2.4"
+    portproxy:
+      client_target: "127.0.0.2:8443"
+      actual_destination: "127.0.0.1:8444"
+    endpoints:
+      - protocol: "modbus_tcp"
+        host: "127.0.0.1"
+        port: 5022
+        transport: "tcp"
+        options:
+          unit_id: 1
+          timeout_sec: 2.0
+      - protocol: "https"
+        host: "127.0.0.1"
+        port: 8444
+        transport: "tcp"
+        options:
+          allow_self_signed: true
+          timeout_sec: 2.0
+      - protocol: "opcua"
+        host: "127.0.0.1"
+        port: 4842
+        transport: "tcp"
+        options:
+          endpoint_url: "opc.tcp://127.0.0.1:4842"
+          timeout_sec: 2.0
+    inputs:
+      Start_Button: "%IX0.0"
+      Stop_Button: "%IX0.1"
+      Package_Sensor: "%IX0.2"
+      Fill_Done: "%IX0.3"
+      Seal_Done: "%IX0.4"
+      Reset_Button: "%IX0.5"
+      Package_Clear: "%IX0.6"
+    outputs:
+      Conveyor: "%QX0.0"
+      Fill_Valve: "%QX0.1"
+      Sealer: "%QX0.2"
+      Ejector: "%QX0.3"
+      Running_Lamp: "%QX0.4"
+    telemetry_tags:
+      coils:
+        - name: "Packaging_Outputs"
+          address: 0
+          count: 5
+
+  - id: "PLC-03"
+    name: "Robotic Assembly Controller"
+    device_type: "PLC"
+    role: "Assembly_PLC"
+    criticality: "High"
+    environment: "docker_testbed"
+    description: "OpenPLC v4 robotic pick-and-place assembly cell logic"
+    expected_vendor: "OpenPLC Project"
+    expected_product: "OpenPLC-V4"
+    expected_version: "v4.2.4"
+    portproxy:
+      client_target: "127.0.0.3:8443"
+      actual_destination: "127.0.0.1:8445"
+    endpoints:
+      - protocol: "modbus_tcp"
+        host: "127.0.0.1"
+        port: 5023
+        transport: "tcp"
+        options:
+          unit_id: 1
+          timeout_sec: 2.0
+      - protocol: "https"
+        host: "127.0.0.1"
+        port: 8445
+        transport: "tcp"
+        options:
+          allow_self_signed: true
+          timeout_sec: 2.0
+      - protocol: "opcua"
+        host: "127.0.0.1"
+        port: 4843
+        transport: "tcp"
+        options:
+          endpoint_url: "opc.tcp://127.0.0.1:4843"
+          timeout_sec: 2.0
+    inputs:
+      Start_Button: "%IX0.0"
+      Stop_Button: "%IX0.1"
+      Part_Detected: "%IX0.2"
+      Pick_Done: "%IX0.3"
+      Move_Done: "%IX0.4"
+      Place_Done: "%IX0.5"
+      Reset_Button: "%IX0.6"
+    outputs:
+      Robot_Enable: "%QX0.0"
+      Gripper: "%QX0.1"
+      Arm_Forward: "%QX0.2"
+      Arm_Back: "%QX0.3"
+      Running_Lamp: "%QX0.4"
+    telemetry_tags:
+      coils:
+        - name: "Assembly_Outputs"
+          address: 0
+          count: 5
+
+  - id: "PLC-04"
+    name: "Safety Controller"
+    device_type: "PLC"
+    role: "Safety_PLC"
+    criticality: "Critical"
+    environment: "docker_testbed"
+    description: "OpenPLC v4 safety interlocks, guard doors, and E-Stop monitoring simulation"
+    expected_vendor: "OpenPLC Project"
+    expected_product: "OpenPLC-V4"
+    expected_version: "v4.2.4"
+    is_simulation_only: true
+    simulation_notice: "SOFTWARE SIMULATION ONLY — NOT A CERTIFIED SAFETY SYSTEM (DO NOT DEPLOY IN SIL ENVIRONMENTS)"
+    portproxy:
+      client_target: "127.0.0.4:8443"
+      actual_destination: "127.0.0.1:8446"
+    endpoints:
+      - protocol: "modbus_tcp"
+        host: "127.0.0.1"
+        port: 5024
+        transport: "tcp"
+        options:
+          unit_id: 1
+          timeout_sec: 2.0
+      - protocol: "https"
+        host: "127.0.0.1"
+        port: 8446
+        transport: "tcp"
+        options:
+          allow_self_signed: true
+          timeout_sec: 2.0
+      - protocol: "opcua"
+        host: "127.0.0.1"
+        port: 4844
+        transport: "tcp"
+        options:
+          endpoint_url: "opc.tcp://127.0.0.1:4844"
+          timeout_sec: 2.0
+    inputs:
+      Enable_Button: "%IX0.0"
+      E_Stop: "%IX0.1"
+      Guard_Closed: "%IX0.2"
+      Reset_Button: "%IX0.3"
+      Fault_Sensor: "%IX0.4"
+    outputs:
+      Motor_Enable: "%QX0.0"
+      Safety_Relay: "%QX0.1"
+      Alarm: "%QX0.2"
+      Ready_Lamp: "%QX0.3"
+      Fault_Lamp: "%QX0.4"
+    internal_vars:
+      - "Safety_OK"
+      - "System_Enabled"
+      - "Fault_State"
+    telemetry_tags:
+      coils:
+        - name: "Safety_Outputs"
+          address: 0
+          count: 5
+
+  - id: "PLC-05"
+    name: "OT Honeypot / Deception Asset"
+    device_type: "Industrial Honeypot"
+    role: "Honeypot_Decoy"
+    criticality: "Low"
+    environment: "docker_testbed"
+    description: "Conpot 0.6.0 ICS honeypot emulating Siemens S7-200 and Modbus telemetry"
+    expected_vendor: "Conpot Project"
+    expected_product: "Conpot Deception Framework"
+    expected_version: "0.6.0"
+    is_honeypot: true
+    portproxy_allowed: false
+    docker_internal_ip: "172.19.0.6"
+    endpoints:
+      - protocol: "modbus_tcp"
+        host: "127.0.0.1"
+        port: 5025
+        transport: "tcp"
+        options:
+          unit_id: 1
+          timeout_sec: 2.0
+          ignore_exception_code_2: true  # Conpot template unmapped coil behavior
+      - protocol: "s7comm"
+        host: "127.0.0.1"
+        port: 10205
+        transport: "tcp"
+        options:
+          timeout_sec: 2.0
+      - protocol: "http"
+        host: "127.0.0.1"
+        port: 8085
+        transport: "tcp"
+        options:
+          timeout_sec: 2.0
+      - protocol: "snmp"
+        host: "127.0.0.1"
+        port: 16105
+        transport: "udp"
+        options:
+          community: "public"
+          timeout_sec: 2.0
+    internal_services:
+      modbus: 5020
+      s7comm: 10201
+      http: 8800
+      snmp: 16100
+      bacnet: 47808
+      ipmi: 6230
+      ftp: 2121
+      tftp: 6969
+    telemetry_tags:
+      coils:
+        - name: "Honeypot_Coils"
+          address: 0
+          count: 5
+
+# Optional Physical Deployment Template (for future migration)
+# In physical mode, each device has its own IP on the plant network
+# allowlisted_physical_subnets:
+#   - "192.168.10.0/24"

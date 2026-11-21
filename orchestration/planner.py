@@ -35,6 +35,9 @@ from agents.vulnerability_agent import VulnerabilityAssessmentAgent
 from agents.recommendation_agent import RecommendationAgent
 from agents.testbed_detector import TestbedDetector
 from severity.severity_tagger import SeverityTagger, PrioritizationEngine
+from compliance.compliance_engine import ComplianceEngine
+from compliance.business_impact import BusinessImpactModel
+from compliance.security_score import OTSecurityScore
 from orchestration.tool_router import (
     ToolRouter, ToolRouterRequest, ToolRouterResponse,
     trim_conversation_history
@@ -68,6 +71,9 @@ class Planner:
         self.recommendation_agent = RecommendationAgent()
         self.severity_tagger = SeverityTagger()
         self.prioritization_engine = PrioritizationEngine()
+        self.compliance_engine = ComplianceEngine()
+        self.business_impact_model = BusinessImpactModel()
+        self.security_score = OTSecurityScore()
 
         # Session state — persists across conversation turns
         self.session_data: dict = {
@@ -78,6 +84,10 @@ class Planner:
             "findings": [],
             "tagged_findings": [],
             "prioritized_findings": [],
+            "compliance_mapped_findings": [],
+            "impact_findings": [],
+            "security_score": {},
+            "executive_feed": {},
             "recommendations": [],
         }
 
@@ -689,6 +699,45 @@ Current Live Session State:
         prioritized = self.prioritization_engine.prioritize_findings(tagged)
         self.session_data["prioritized_findings"] = prioritized
 
+        # Compliance Mapping (IEC 62443 / NIST SP 800-82 / MITRE ATT&CK)
+        yield {
+            "type": "status",
+            "agent": "Compliance Engine",
+            "message": "Mapping findings to IEC 62443, NIST SP 800-82, and MITRE ATT&CK for ICS…",
+        }
+        await asyncio.sleep(0.4)
+        compliance_mapped = self.compliance_engine.map_findings(prioritized)
+        self.session_data["compliance_mapped_findings"] = compliance_mapped
+        compliance_summary = self.compliance_engine.get_compliance_summary(compliance_mapped)
+
+        # Business Impact Assessment (FAIR)
+        yield {
+            "type": "status",
+            "agent": "Business Impact Model",
+            "message": "Estimating financial exposure and safety risk tiers…",
+        }
+        await asyncio.sleep(0.3)
+        impact_findings = self.business_impact_model.assess_impact(compliance_mapped)
+        self.session_data["impact_findings"] = impact_findings
+        impact_summary = self.business_impact_model.get_total_risk_exposure(impact_findings)
+
+        # OT Security Score
+        yield {
+            "type": "status",
+            "agent": "OT Security Score",
+            "message": "Computing composite security posture score…",
+        }
+        await asyncio.sleep(0.3)
+        total_assets = len(self.session_data.get("process_enriched_assets", []))
+        score_result = self.security_score.compute_score(impact_findings, total_assets)
+        self.session_data["security_score"] = score_result
+
+        # Executive Feed
+        executive_feed = self.security_score.generate_executive_feed(
+            score_result, impact_summary, compliance_summary
+        )
+        self.session_data["executive_feed"] = executive_feed
+
         yield {"type": "status", "agent": "Planner", "message": "Threat assessment complete."}
         await asyncio.sleep(0.3)
 
@@ -703,6 +752,14 @@ Current Live Session State:
             if f["severity"] in ["Critical", "High"]
         ))
 
+        # Compliance and score summary lines
+        iec_count = compliance_summary["totals"]["iec62443_violated"]
+        nist_count = compliance_summary["totals"]["nist_80082_violated"]
+        mitre_count = compliance_summary["totals"]["mitre_techniques_observed"]
+        ot_score = score_result["overall_score"]
+        ot_grade = score_result["grade"]
+        total_exposure = impact_summary["total_financial_exposure_usd"]
+
         yield {
             "type": "chunk",
             "text": (
@@ -714,6 +771,9 @@ Current Live Session State:
                 f"• 📋 **{medium} Medium** — moderate risk, schedule for next maintenance window\n"
                 f"• ℹ️  **{low} Low** — defense-in-depth improvements\n\n"
                 f"**Impact assessment:** {affected_critical} critical/high-criticality assets exposed to immediate threats\n\n"
+                f"**Compliance gaps:** {iec_count} IEC 62443 requirements · {nist_count} NIST SP 800-82 controls · {mitre_count} MITRE ATT&CK techniques\n"
+                f"**OT Security Score:** {ot_score}/100 ({ot_grade})\n"
+                f"**Estimated financial exposure:** ${total_exposure:,.0f}\n\n"
                 f"⚠️ **Analyst note:** The combination of default credentials, unauthenticated protocols, and flat network architecture "
                 f"creates multiple lateral movement paths. An attacker gaining initial access could pivot across the entire ICS environment."
             ),

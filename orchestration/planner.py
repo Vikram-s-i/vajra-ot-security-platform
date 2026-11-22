@@ -158,7 +158,8 @@ class Planner:
         
         status_info.append(f"- Asset identification & profiling completed: {'Yes' if enriched else 'No'}")
         if enriched:
-            status_info.append(f"  * Profiled details: {', '.join([f'{d.get('hostname')} ({d.get('vendor')} {d.get('model')})' for d in enriched])}")
+            profiled_list = [f"{d.get('hostname')} ({d.get('vendor')} {d.get('model')})" for d in enriched]
+            status_info.append(f"  * Profiled details: {', '.join(profiled_list)}")
             
         status_info.append(f"- Vulnerability assessment completed: {'Yes' if findings else 'No'}")
         if findings:

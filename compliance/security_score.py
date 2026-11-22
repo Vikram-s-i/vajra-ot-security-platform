@@ -25,12 +25,19 @@ class OTSecurityScore:
     per finding based on severity and category weight.
     """
 
-    # Deduction weights per finding severity
+    # Deduction weights per finding severity (scaled by asset criticality)
     SEVERITY_DEDUCTIONS = {
-        "Critical": 15,
-        "High":     10,
-        "Medium":    5,
-        "Low":       2,
+        "Critical": 25.0,
+        "High":     15.0,
+        "Medium":    8.0,
+        "Low":       3.0,
+    }
+
+    CRITICALITY_IMPACT_MULTIPLIER = {
+        "Critical": 2.0,  # Findings on Safety PLCs impact posture heavily
+        "High":     1.5,
+        "Medium":   1.0,
+        "Low":      0.5,
     }
 
     # Category weights for dimensional scoring (must sum to 1.0)
@@ -85,21 +92,40 @@ class OTSecurityScore:
             cat: 0 for cat in self.CATEGORY_WEIGHTS
         }
 
+        # Dimensional weighted deductions
         for finding in findings:
             finding_type = finding.get("finding_type", "")
             severity = finding.get("severity", "Medium")
+            asset_criticality = finding.get("asset_criticality", "Medium")
             category = self.FINDING_CATEGORY.get(finding_type, "segmentation")
 
-            deduction = self.SEVERITY_DEDUCTIONS.get(severity, 5)
-            category_scores[category] = max(0, category_scores[category] - deduction)
+            base_deduction = self.SEVERITY_DEDUCTIONS.get(severity, 8.0)
+            crit_mult = self.CRITICALITY_IMPACT_MULTIPLIER.get(asset_criticality, 1.0)
+            deduction = base_deduction * crit_mult
+
+            category_scores[category] = max(0.0, category_scores[category] - deduction)
             category_finding_counts[category] += 1
 
-        # Weighted composite score
-        overall = sum(
+        # Calculate severity-weighted penalty:
+        # Each Critical finding applies a severe weight penalty based on asset criticality
+        severity_weights = {
+            "Critical": 20.0,
+            "High":     10.0,
+            "Medium":    4.0,
+            "Low":       1.0,
+        }
+        total_risk_penalty = sum(
+            severity_weights.get(f.get("severity", "Medium"), 4.0) *
+            self.CRITICALITY_IMPACT_MULTIPLIER.get(f.get("asset_criticality", "Medium"), 1.0)
+            for f in findings
+        )
+
+        # Normalize overall score using dimensional category weights minus risk penalty
+        raw_weighted = sum(
             category_scores[cat] * weight
             for cat, weight in self.CATEGORY_WEIGHTS.items()
         )
-        overall = round(max(0, min(100, overall)), 1)
+        overall = round(max(0.0, min(100.0, raw_weighted - total_risk_penalty)), 1)
 
         grade = self._score_to_grade(overall)
         risk_level = self._score_to_risk_level(overall)

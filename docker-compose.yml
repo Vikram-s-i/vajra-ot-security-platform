@@ -1,0 +1,40 @@
+version: '3.8'
+
+services:
+  # 1. PostgreSQL with TimescaleDB (Relational & Time-Series Telemetry)
+  postgres:
+    image: timescale/timescaledb:latest-pg15
+    container_name: vajra_postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: vajra_ot
+      POSTGRES_USER: vajra_admin
+      POSTGRES_PASSWORD: vajra_secure_password_2026
+    ports:
+      - "5433:5432" # Maps host port 5433 to container port 5432 to avoid collision with local Windows Postgres
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./db/schema_v2.sql:/docker-entrypoint-initdb.d/01_init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U vajra_admin -d vajra_ot"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  # 2. Neo4j Graph Database (Attack Paths & Zero Trust Topology)
+  neo4j:
+    image: neo4j:5-community
+    container_name: vajra_neo4j
+    restart: unless-stopped
+    environment:
+      NEO4J_AUTH: neo4j/vajra_neo4j_password_2026
+      NEO4J_PLUGINS: '["apoc"]'
+    ports:
+      - "7474:7474" # Neo4j Browser UI
+      - "7687:7687" # Bolt connection port
+    volumes:
+      - neo4jdata:/data
+
+volumes:
+  pgdata:
+  neo4jdata:

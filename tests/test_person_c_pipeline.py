@@ -1,10 +1,14 @@
 """
-Unit & Property Tests for Person C Modules (Uses standard library unittest):
+Unit & Property Tests for Person C Modules:
   - Task 56: Attack Path traversal invariants
   - Task 59: Zero Trust rules
   - Task 77: Monitoring & Anomaly z-score detection
   - Task 67: Evidence packaging integrity
   - Real-world CVSS v3.1 / CISA ICS-CERT score & severity validation
+
+Compatible with BOTH:
+  - python -m unittest tests/test_person_c_pipeline.py
+  - pytest tests/test_person_c_pipeline.py
 """
 
 import os
@@ -13,7 +17,8 @@ import tempfile
 import unittest
 
 # Ensure project root is in sys.path
-sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.append(PROJECT_ROOT)
 
 from graph.attack_path_graph import AttackPathGraph
 from agents.monitoring_anomaly_agent import MonitoringAnomalyAgent
@@ -139,7 +144,8 @@ class TestPersonCPipeline(unittest.TestCase):
                 "title": "CVE-2019-13945: Siemens S7-1200 DoS",
                 "cve": "CVE-2019-13945",
                 "cvss_score": 7.5,
-                "severity": "High"  # CVSS 7.5 = High base
+                "severity": "High",
+                "asset_criticality": "Critical"
             },
             {
                 "asset_id": "asset-002",
@@ -147,20 +153,21 @@ class TestPersonCPipeline(unittest.TestCase):
                 "title": "CVE-2020-15782: Modicon M221 Hardcoded Credentials",
                 "cve": "CVE-2020-15782",
                 "cvss_score": 9.8,
-                "severity": "Critical"  # CVSS 9.8 = Critical base
+                "severity": "Critical",
+                "asset_criticality": "High"
             },
             {
                 "asset_id": "asset-001",
                 "finding_type": "default_credentials",
                 "title": "Default Vendor Credentials Active",
-                "severity": "Critical"
+                "severity": "Critical",
+                "asset_criticality": "Critical"
             }
         ]
 
         # 1. Severity Tagger Monotonicity Escalation
         tagged = tagger.tag_findings(real_findings, real_assets)
         s7_cve = next(f for f in tagged if f["cve"] == "CVE-2019-13945")
-        # Base High on a Critical asset must escalate to Critical
         self.assertEqual(s7_cve["severity"], "Critical")
 
         # 2. Compliance Mapping with IEC 62443 & NIST SP 800-82 & MITRE
